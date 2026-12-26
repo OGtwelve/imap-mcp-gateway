@@ -34,7 +34,7 @@ ChatGPT 的连接不受影响，不用重新添加。重新运行 `install.sh in
 
 | 邮箱 | `imap_host` | `smtp_host` | 填什么密码 |
 | --- | --- | --- | --- |
-| 腾讯企业邮（企业微信邮箱） | `imap.exmail.qq.com` | `smtp.exmail.qq.com` | 开了安全登录的用客户端专用密码；可能要管理员先放行 IMAP |
+| 腾讯企业邮（企业微信邮箱） | `imap.exmail.qq.com` | `smtp.exmail.qq.com` | 开了安全登录的用客户端专用密码，见[步骤](#企业微信邮箱怎么开启)；可能要管理员先放行 IMAP |
 | QQ 邮箱 | `imap.qq.com` | `smtp.qq.com` | 开启 IMAP 后生成的[授权码](https://service.mail.qq.com/detail?search=imap) |
 | 网易 163、126 | `imap.163.com`、`imap.126.com` | `smtp.163.com`、`smtp.126.com` | 开启 IMAP 后生成的[授权码](https://help.mail.163.com/searchFAQ.do?m=search&word=%E6%8E%88%E6%9D%83%E7%A0%81) |
 | 阿里邮箱 | `imap.qiye.aliyun.com` | `smtp.qiye.aliyun.com` | [客户端安全密码](https://help.aliyun.com/zh/document_detail/36576.html)；要管理员先放行客户端登录 |
@@ -47,9 +47,12 @@ ChatGPT 的连接不受影响，不用重新添加。重新运行 `install.sh in
 
 ### 企业微信邮箱怎么开启
 
-1. 管理员在「协作 → 邮件 → 安全管理 → 客户端访问权限」放行 IMAP。
-2. 成员在网页版「设置 → 收发信设置」开启。
-3. 开了安全登录的，再生成客户端专用密码。
+1. 管理员在企业微信管理后台的「协作 → 邮件 → 安全管理 → 客户端访问权限」放行 IMAP。
+2. 自己登录网页版 [exmail.qq.com](https://exmail.qq.com/)，在「设置 → 收发信设置」开启 IMAP。
+3. 在「设置 → 邮箱绑定」绑定微信，开启「安全登录」，再点「生成新密码」，得到客户端专用密码。
+4. 运行 `go-live` 或 `setup-mailbox` 时，邮箱密码填这个客户端专用密码。
+
+第 3 步的图文说明见[企业微信帮助中心](https://open.work.weixin.qq.com/help2/pc/19902)。关闭「安全登录」会让所有客户端专用密码失效，之后要重新设置。
 
 ## 限制
 

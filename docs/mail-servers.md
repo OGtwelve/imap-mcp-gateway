@@ -41,7 +41,7 @@ open an issue with the output of `check`.
 
 | Provider | `imap_host` | `smtp_host` | Password to enter |
 | --- | --- | --- | --- |
-| Tencent Exmail (WeCom mail) | `imap.exmail.qq.com` | `smtp.exmail.qq.com` | Client-specific password if secure login is on. An administrator may have to allow IMAP |
+| Tencent Exmail (WeCom mail) | `imap.exmail.qq.com` | `smtp.exmail.qq.com` | Client-specific password if secure login is on. An administrator may have to allow IMAP. See the [steps](#tencent-exmail-step-by-step) |
 | QQ Mail | `imap.qq.com` | `smtp.qq.com` | [Authorization code](https://service.mail.qq.com/detail?search=imap), after turning on IMAP |
 | NetEase 163, 126 | `imap.163.com`, `imap.126.com` | `smtp.163.com`, `smtp.126.com` | [Authorization code](https://help.mail.163.com/searchFAQ.do?m=search&word=%E6%8E%88%E6%9D%83%E7%A0%81), after turning on IMAP |
 | Alibaba Mail | `imap.qiye.aliyun.com` | `smtp.qiye.aliyun.com` | [Client password](https://help.aliyun.com/zh/document_detail/36576.html). An administrator has to allow mail clients |
@@ -51,6 +51,19 @@ open an issue with the output of `check`.
 | Outlook.com, Microsoft 365 | Not supported | Not supported | They no longer accept passwords over IMAP |
 
 For a self-hosted server, use its own name. Its certificate must be valid.
+
+### Tencent Exmail step by step
+
+The menus are in Chinese.
+
+1. An administrator allows IMAP in the WeCom admin console, under 协作 → 邮件 → 安全管理 → 客户端访问权限.
+2. Log in to the mailbox at [exmail.qq.com](https://exmail.qq.com/) and turn on IMAP under 设置 → 收发信设置.
+3. Under 设置 → 邮箱绑定, link WeChat, turn on secure login (安全登录), and select 生成新密码 to get a client-specific
+   password.
+4. Enter this password when `go-live` or `setup-mailbox` asks for the mail password.
+
+The [WeCom help center](https://open.work.weixin.qq.com/help2/pc/19902) shows step 3 with pictures. Turning secure login
+off makes all client-specific passwords invalid.
 
 ## Limits
 

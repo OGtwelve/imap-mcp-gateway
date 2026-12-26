@@ -28,7 +28,7 @@
 
 - 🌏 **专治没有 ChatGPT 插件的邮箱**：企业微信邮箱（腾讯企业邮）、QQ 邮箱、网易 163、自建邮箱等
 - 🏠 **服务器和密码都是你的**：邮箱密码只存在你的服务器上，ChatGPT 看不到
-- 🔐 **只有你能用**：登录要密码加动态码，而且只接受一个 ChatGPT 连接
+- 🔐 **只有你能用**：登录要密码加动态验证码（TOTP），而且只接受一个 ChatGPT 连接
 - 🧯 **删不了、也移动不了邮件**：根本没有这样的工具
 - 🔕 **屏蔽吵闹的发件人**：不打扰你，但照样搜得到
 - 🧪 **先用假邮件试**，没问题再换成真实邮箱
@@ -78,6 +78,8 @@ sudo -E bash install.sh install
 
 只会新增一个系统用户、一个服务和一个 nginx 站点，不动你已有的站点。
 
+> 🔑 **先准备好一个身份验证器 App**，例如 Google Authenticator、Microsoft Authenticator 或 1Password。安装时会让你设置登录密码，然后显示一串密钥，**只显示这一次**。在 App 里手动输入这串密钥，类型选「基于时间」（TOTP）。以后连接 ChatGPT 时，要填这个密码和 App 里的 6 位数字。[丢了怎么办？](docs/security.zh-CN.md#登录密码和动态验证码)
+
 **2. 连接 ChatGPT**
 
 在 [chatgpt.com/plugins](https://chatgpt.com/plugins) 点 **+**，选 **Add custom MCP server**，填 `https://<你的域名>/mcp`，认证选 **OAuth**，然后登录。让 ChatGPT 列出收件箱，应该能看到两封假邮件。
@@ -100,7 +102,7 @@ sudo -E bash install.sh go-live
 <details>
 <summary>安装时可能用得上</summary>
 
-- 企业微信邮箱要先由管理员放行 IMAP，[步骤在这里](docs/mail-servers.zh-CN.md#企业微信邮箱怎么开启)。
+- 企业微信邮箱要先由管理员放行 IMAP，再生成客户端专用密码，[步骤在这里](docs/mail-servers.zh-CN.md#企业微信邮箱怎么开启)。
 - 邮箱服务器的端口不是 993 时，再设置 `IMAP_PORT`。
 - 从国内镜像下载的安装包都会校验哈希。
 - 缺少 `python3-venv` 或 `certbot` 时会自动安装，后者的定时器负责续期证书。
@@ -143,6 +145,7 @@ flowchart LR
 | 发一封测试邮件 | `sudo mail-mcp-admin test-send <地址>` |
 | 修改设置 | `sudo nano /etc/mail-mcp/config.toml`，再运行 `sudo systemctl restart mail-mcp` |
 | 让 ChatGPT 退出登录，或换成新连接 | `sudo mail-mcp-admin revoke` |
+| 重设登录密码和验证器密钥 | [三条命令](docs/security.zh-CN.md#登录密码和动态验证码) |
 | 看 ChatGPT 做了什么 | `sudo journalctl -u mail-mcp` |
 | 卸载 | `sudo bash install.sh uninstall` |
 
@@ -151,6 +154,6 @@ flowchart LR
 - 📮 [邮箱服务器](docs/mail-servers.zh-CN.md)：常见邮箱的地址、换邮箱、同时用多个、已知限制
 - 📤 [发送邮件](docs/sending.zh-CN.md)：开启发信、附件、已发送副本
 - 🔔 [新邮件](docs/new-mail.zh-CN.md)：每小时检查、屏蔽发件人、实时通知的进展
-- 🔒 [安全设计](docs/security.zh-CN.md)：防得住什么、防不住什么
+- 🔒 [安全设计](docs/security.zh-CN.md)：登录密码和动态验证码（TOTP）、防得住什么、防不住什么
 
 [MIT](LICENSE) · 与 OpenAI、腾讯无关联 · 欢迎提 issue 和 PR

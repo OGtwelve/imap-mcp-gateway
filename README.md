@@ -28,7 +28,7 @@
 
 - 🌏 **For mailboxes without a ChatGPT plugin**, such as Tencent Exmail (WeCom mail), QQ Mail, 163 or your own server
 - 🏠 **Your server, your password.** The mail password stays there. ChatGPT never sees it
-- 🔐 **Only you.** Password plus authenticator code, and only one ChatGPT connection is accepted
+- 🔐 **Only you.** Password plus authenticator code (TOTP), and only one ChatGPT connection is accepted
 - 🧯 **Cannot delete or move mail.** There is no tool for it
 - 🔕 **Mute noisy senders.** They stay searchable
 - 🧪 **Try it with invented mail first**, then switch to the real mailbox
@@ -81,6 +81,11 @@ sudo -E bash install.sh install
 
 It adds one system user, one service and one nginx site, and leaves your other sites alone.
 
+> 🔑 **Have an authenticator app ready**, such as Google Authenticator, Microsoft Authenticator or 1Password. The
+> installer asks you to choose a login password, then shows a key **once**. Add the key to the app by hand, as
+> *time-based* (TOTP). You need the password and the 6-digit code whenever you connect ChatGPT.
+> [Lost it?](docs/security.md#login-password-and-verification-code)
+
 **2. Connect ChatGPT**
 
 At [chatgpt.com/plugins](https://chatgpt.com/plugins), select **+**, then **Add custom MCP server**. Enter
@@ -105,6 +110,7 @@ It tests the mail login first and changes nothing if that fails.
 <details>
 <summary>Good to know when installing</summary>
 
+- Tencent Exmail (WeCom mail) needs a few settings first. [Here are the steps](docs/mail-servers.md#tencent-exmail-step-by-step).
 - If your mail server does not use port 993, also set `IMAP_PORT`.
 - In mainland China, also set `PIP_INDEX=https://mirrors.cloud.tencent.com/pypi/simple/`. Packages are verified by hash.
 - If `python3-venv` or `certbot` is missing, it is installed. The timer of `certbot` renews the certificate.
@@ -149,6 +155,7 @@ the public internet safely, for one person.
 | Send a test message | `sudo mail-mcp-admin test-send <address>` |
 | Change settings | `sudo nano /etc/mail-mcp/config.toml`, then `sudo systemctl restart mail-mcp` |
 | Log out ChatGPT, or accept a new connection | `sudo mail-mcp-admin revoke` |
+| Set a new login password and authenticator key | [Three commands](docs/security.md#login-password-and-verification-code) |
 | See what ChatGPT did | `sudo journalctl -u mail-mcp` |
 | Remove | `sudo bash install.sh uninstall` |
 
@@ -157,7 +164,7 @@ the public internet safely, for one person.
 - 📮 [Mail servers](docs/mail-servers.md): addresses of common providers, change the mailbox, use several, limits
 - 📤 [Send mail](docs/sending.md): turn it on, attachments, copies of sent mail
 - 🔔 [New mail](docs/new-mail.md): hourly check, mute senders, state of instant notifications
-- 🔒 [Safety model](docs/security.md): what is protected and what is not
+- 🔒 [Safety model](docs/security.md): login password and TOTP code, what is protected and what is not
 
 ## 🤝 Develop
 
