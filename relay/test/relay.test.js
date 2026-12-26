@@ -82,6 +82,10 @@ test("the check needs the key and tells ChatGPT from the firewall in front of it
   const check = (answers) => {
     const sent = [];
     const send = async (url, options) => {
+      if (url === "https://www.cloudflare.com/cdn-cgi/trace") {
+        assert.equal(options.headers, undefined);
+        return new Response("fl=1\nip=192.0.2.1\ncolo=IAD\nloc=CN\n");
+      }
       sent.push({ url, ...options });
       return answers(url)?.clone();
     };
@@ -100,6 +104,7 @@ test("the check needs the key and tells ChatGPT from the firewall in front of it
   assert.deepEqual(good.result.callback, { from: "chatgpt", status: 404, location: "IAD", error: null });
   const firewall = { from: "firewall", status: 403, location: "IAD", action: "challenge", page: "Blocked Sorry" };
   assert.deepEqual(good.result.root, firewall);
+  assert.deepEqual(good.result.seen_as, { country: "CN", location: "IAD", ip: "192.0.2.1" });
   assert.equal(good.sent.length, 4);
   assert.ok(good.sent.every(({ headers }) => !headers.has("authorization") && !headers.has("cookie")));
 

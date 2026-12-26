@@ -51,8 +51,21 @@ async function check(send) {
     }),
   );
   const answers = Object.fromEntries(results);
+  answers.seen_as = await seenAs(send);
   const ok = answers.callback.from === "chatgpt" && answers.callback.error !== "unsupported_country_region_territory";
   return Response.json({ ok, ...answers });
+}
+
+// The country that other sites on Cloudflare, such as ChatGPT, see for requests from this relay.
+async function seenAs(send) {
+  try {
+    const answer = await send("https://www.cloudflare.com/cdn-cgi/trace", { signal: AbortSignal.timeout(TIMEOUT) });
+    const lines = (await answer.text()).split("\n").map((line) => line.split("="));
+    const { loc = null, colo = null, ip = null } = Object.fromEntries(lines);
+    return { country: loc, location: colo, ip };
+  } catch {
+    return null;
+  }
 }
 
 async function describe(answer) {

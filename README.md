@@ -122,7 +122,8 @@ If a step fails, `sudo journalctl -u mail-mcp | grep mcp_events` shows how far i
 callback address and signing key are stored on your server. `sudo mail-mcp-admin revoke` deletes them.
 
 A server in mainland China can receive the subscription but cannot reach the callback address, so `reason` is
-`unreachable`. The [relay](relay/README.md) solves that; the gateway will use it from the next release on.
+`unreachable`. There is no working solution yet. The [relay](relay/README.md) is an experiment that ChatGPT has refused
+so far.
 
 ## Limits
 

@@ -1,7 +1,10 @@
 # Relay for servers that cannot reach ChatGPT
 
+> **Does not work from mainland China yet.** ChatGPT refused the relay when a server there called it, although the
+> relay ran in the United States. The gateway cannot use the relay yet either.
+
 ChatGPT asks the gateway to post notifications to `connectors.api.openai.com`. A server in mainland China cannot reach
-that address. This small Cloudflare Worker forwards the notifications from the United States.
+that address. This small Cloudflare Worker is meant to forward the notifications from the United States.
 
 - It forwards only to ChatGPT's callback host, and only with your key.
 - The gateway signs each notification. The signing secret stays on your server.
@@ -30,6 +33,7 @@ You need a Cloudflare account with a domain. The default `workers.dev` address o
      -H "Authorization: Bearer $(sudo cat /root/mail-mcp-relay-key)" https://relay.example.com/check
    ```
 
-   `"ok":true` means that ChatGPT accepts requests from the relay. `unsupported_country_region_territory` means that it
-   ran in the wrong place, so check that `placement` in `wrangler.jsonc` was deployed. `"from":"firewall"` under
-   `callback` means that ChatGPT's firewall blocks the relay.
+   `"ok":true` means that ChatGPT accepts requests from the relay. `"from":"firewall"` under `callback` means that
+   ChatGPT's firewall blocks it. `unsupported_country_region_territory` means that OpenAI assigns the relay to a country
+   it does not support. `ran_in` shows where the relay ran, and `seen_as` shows the country that other sites on
+   Cloudflare see for it.
