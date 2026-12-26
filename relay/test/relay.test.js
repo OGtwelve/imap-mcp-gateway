@@ -30,7 +30,7 @@ test("passes the exact body, the signature headers and the answer on, and nothin
   assert.equal(sent.length, 1);
   assert.equal(sent[0].url, TARGET);
   assert.equal(sent[0].redirect, "manual");
-  assert.deepEqual(Object.fromEntries(sent[0].headers), SIGNED);
+  assert.deepEqual(Object.fromEntries(sent[0].headers), { ...SIGNED, "user-agent": "mail-mcp-relay/1.0" });
   assert.equal(new TextDecoder().decode(sent[0].body), '{"n":"发票"}');
   assert.equal(response.status, 202);
   assert.equal(await response.text(), '{"challenge":"c"}');
@@ -78,17 +78,32 @@ test("reports that ChatGPT cannot be reached", async () => {
   assert.equal(response.headers.get("x-relay-error"), "chatgpt_unreachable");
 });
 
-test("the check needs the key and tells acceptance from a regional block", async () => {
+test("the check needs the key and tells ChatGPT from the firewall in front of it", async () => {
+  const check = (answers) => {
+    const sent = [];
+    const send = async (url, options) => {
+      sent.push({ url, ...options });
+      return answers(url)?.clone();
+    };
+    const request = new Request("https://relay.example/check", { headers: { authorization: `Bearer ${KEY}`, cookie: "a" } });
+    return handle(request, { RELAY_KEY: KEY }, send).then(async (r) => ({ result: await r.json(), sent }));
+  };
   assert.equal((await call({ path: "/check", method: "GET", key: "bad" })).response.status, 401);
-  const headers = { "cf-ray": "abc-IAD" };
-  const fine = new Response('{"error":{"message":"Invalid URL","code":null}}', { status: 404, headers });
-  const good = await call({ path: "/check", method: "GET", answer: fine });
-  assert.deepEqual(await good.response.json(), { ok: true, chatgpt_status: 404, chatgpt_error: null, sent_from: "IAD" });
-  assert.deepEqual(Object.keys(Object.fromEntries(good.sent[0].headers)), ["content-type"]);
-  const code = "unsupported_country_region_territory";
-  const blocked = new Response(JSON.stringify({ error: { code } }), { status: 403, headers: { "cf-ray": "abc-HKG" } });
-  const bad = await (await call({ path: "/check", method: "GET", answer: blocked })).response.json();
-  assert.deepEqual(bad, { ok: false, chatgpt_status: 403, chatgpt_error: code, sent_from: "HKG" });
-  const page = await call({ path: "/check", method: "GET", answer: new Response("<html>", { status: 404 }) });
-  assert.equal((await page.response.json()).ok, false);
+
+  const json = (code, status, place) =>
+    new Response(JSON.stringify({ error: { message: "x", code } }), { status, headers: { "cf-ray": `abc-${place}` } });
+  const page = "<html><title>Blocked</title><style>a{}</style><script>var b</script><h1>Sorry</h1></html>";
+  const blocked = new Response(page, { status: 403, headers: { "cf-ray": "abc-IAD", "cf-mitigated": "challenge" } });
+
+  const good = await check((url) => (url.includes("/webhook/") ? json(null, 404, "IAD") : blocked));
+  assert.equal(good.result.ok, true);
+  assert.deepEqual(good.result.callback, { from: "chatgpt", status: 404, location: "IAD", error: null });
+  const firewall = { from: "firewall", status: 403, location: "IAD", action: "challenge", page: "Blocked Sorry" };
+  assert.deepEqual(good.result.root, firewall);
+  assert.equal(good.sent.length, 4);
+  assert.ok(good.sent.every(({ headers }) => !headers.has("authorization") && !headers.has("cookie")));
+
+  assert.equal((await check(() => blocked)).result.ok, false);
+  assert.equal((await check(() => json("unsupported_country_region_territory", 403, "HKG"))).result.ok, false);
+  assert.deepEqual((await check(() => undefined)).result.callback, { from: "nobody" });
 });

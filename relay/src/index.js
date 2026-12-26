@@ -5,6 +5,7 @@ const HOSTS = new Set(["connectors.api.openai.com"]);
 const FORWARDED = ["content-type", "webhook-id", "webhook-timestamp", "webhook-signature", "x-mcp-subscription-id"];
 const MAX_BODY = 256 * 1024;
 const TIMEOUT = 8000;
+const AGENT = "mail-mcp-relay/1.0";
 
 export async function handle(request, env, send = fetch) {
   if (!env.RELAY_KEY || env.RELAY_KEY.length < 32) return refuse(500, "key_not_set");
@@ -21,7 +22,7 @@ export async function handle(request, env, send = fetch) {
   if (body.byteLength > MAX_BODY) return refuse(413, "too_large");
 
   // Built from a list, so that the relay key and the caller's address are not passed on.
-  const headers = new Headers();
+  const headers = new Headers({ "user-agent": AGENT });
   for (const name of FORWARDED) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
@@ -32,21 +33,37 @@ export async function handle(request, env, send = fetch) {
   return new Response(answer.body, { status: answer.status, headers: { "content-type": type, "x-relay": "forwarded" } });
 }
 
-// Sends an empty request to ChatGPT's callback host. It answers 404 when it accepts requests from here.
+// Sends requests that ChatGPT must turn down, to see whether its firewall lets this relay through. An answer in JSON
+// comes from ChatGPT itself. A web page comes from the firewall in front of it.
 async function check(send) {
-  const headers = new Headers({ "content-type": "application/json" });
-  const answer = await post(send, `https://${[...HOSTS][0]}/`, headers, "{}");
-  if (!answer) return refuse(502, "chatgpt_unreachable");
-  const text = await answer.text();
-  let error = null;
+  const signed = { "webhook-id": "evt_check", "webhook-timestamp": "0", "webhook-signature": "v1,AAAA" };
+  const callback = `https://${[...HOSTS][0]}/webhook/mcp-events/check`;
+  const probes = {
+    callback: [callback, { ...signed, "user-agent": AGENT }],
+    callback_without_agent: [callback, signed],
+    root: [`https://${[...HOSTS][0]}/`, {}],
+    api: ["https://api.openai.com/v1/responses", { "user-agent": AGENT }],
+  };
+  const results = await Promise.all(
+    Object.entries(probes).map(async ([name, [url, headers]]) => {
+      const answer = await post(send, url, new Headers({ "content-type": "application/json", ...headers }), "{}");
+      return [name, answer ? await describe(answer) : { from: "nobody" }];
+    }),
+  );
+  const answers = Object.fromEntries(results);
+  const ok = answers.callback.from === "chatgpt" && answers.callback.error !== "unsupported_country_region_territory";
+  return Response.json({ ok, ...answers });
+}
+
+async function describe(answer) {
+  const text = (await answer.text()).slice(0, 20_000);
+  const seen = { status: answer.status, location: answer.headers.get("cf-ray")?.split("-")[1] ?? null };
   try {
-    error = JSON.parse(text).error?.code ?? null;
+    return { from: "chatgpt", ...seen, error: JSON.parse(text).error?.code ?? null };
   } catch {
-    error = "not_json";
+    const page = text.replace(/<(script|style)[^]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    return { from: "firewall", ...seen, action: answer.headers.get("cf-mitigated"), page: page.slice(0, 160) };
   }
-  const location = answer.headers.get("cf-ray")?.split("-")[1] ?? null;
-  const ok = answer.status === 404 && error === null;
-  return Response.json({ ok, chatgpt_status: answer.status, chatgpt_error: error, sent_from: location });
 }
 
 async function post(send, target, headers, body) {

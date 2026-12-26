@@ -31,4 +31,5 @@ You need a Cloudflare account with a domain. The default `workers.dev` address o
    ```
 
    `"ok":true` means that ChatGPT accepts requests from the relay. `unsupported_country_region_territory` means that it
-   ran in the wrong place, so check that `placement` in `wrangler.jsonc` was deployed.
+   ran in the wrong place, so check that `placement` in `wrangler.jsonc` was deployed. `"from":"firewall"` under
+   `callback` means that ChatGPT's firewall blocks the relay.
