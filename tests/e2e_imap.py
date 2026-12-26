@@ -102,6 +102,7 @@ def main():
             "imap_port = 31143\nimap_tls = false\n"
             # The same mailbox behind a server that ignores search words.
             f'[accounts.deaf]\naddress = "{USER}"\nimap_host = "127.0.0.1"\nimap_port = {DEAF}\nimap_tls = false\n'
+            'quiet_senders = ["z@example.com"]\n'
         )
         creds = create_credentials(state / "credentials.json", conftest.PASSWORD)
         run = lambda *a, **k: subprocess.run([BIN, *a, "--config", str(config)], text=True, capture_output=True, **k)
@@ -149,10 +150,13 @@ def main():
                     assert event["name"] == "mail.received"
                     reply = {"to": ["new@example.net"], "subject": "回复:季度报告初稿", "body": "收到"}
                     reply["in_reply_to"] = hit[0]["message_id"]
+                    reply |= {"text_files": [{"name": "a.txt", "content": "附件"}], "attachment_count": 1}
                     draft = call("save_draft", reply)
                     assert not draft.get("isError") and draft["structuredContent"]["sent"] is False, draft
 
                 def ignored_words():
+                    muted = call("search_messages", deaf)["structuredContent"]
+                    assert muted["emails"] == [] and muted["left_out_from_muted_senders"] == 2, muted
                     for words in ({"subject": "季度报告"}, {"sender": "zhang", "subject": "初稿"}):
                         found = call("search_messages", deaf | words)["structuredContent"]
                         assert [m["subject"] for m in found["emails"]] == ["季度报告初稿"], found
@@ -200,6 +204,7 @@ def main():
         imap.select("Drafts", readonly=True)
         raw = imap.fetch("1", "(FLAGS RFC822)")[1]
         assert b"\\Draft" in raw[0][0] and b"new@example.net" in raw[0][1] and b"In-Reply-To" in raw[0][1]
+        assert b'filename="a.txt"' in raw[0][1], raw
         imap.select("AI", readonly=True)
         assert len(imap.search(None, "UNSEEN")[1][0].split()) == 2, "reading must not mark mail as read"
         for path in state.rglob("*"):

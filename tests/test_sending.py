@@ -4,15 +4,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import CLIENT, harness
+from conftest import harness
 
 from mail_mcp import mailbox
-from mail_mcp.auth import chatgpt_client
 from mail_mcp.config import Account, ConfigError, load
 from mail_mcp.engine import EngineError, FakeEngine
-from mail_mcp.sending import BadFile, MailSender, NotSent, Outbox, attached
+from mail_mcp.sending import MailSender, NotSent, Outbox
 
 SENDING = 'smtp_host = "smtp.example.com"\nsend_to = ["boss@example.com", "Team.example"]\nsend_limit = 3'
+HOST, ANYONE = 'smtp_host = "s.example"\n', 'send_to = ["*"]\n'
 MESSAGE = {"account": "main", "to": ["boss@example.com"], "subject": "Hi", "body": "Hello"}
 FAILED = {"status": "failed", "detail": "smtp-recipient-rejected"}
 UNKNOWN = {"status": "unknown", "detail": "smtp-data-unknown"}
@@ -31,7 +31,7 @@ def token(h):
 
 
 def account(**changes):
-    return Account("main", "owner@example.com", **{"smtp_host": "s", "send_to": ("*",)} | changes)
+    return Account("main", "owner@example.com", **{"smtp_host": "s"} | changes)
 
 
 def message(n=0, **changes):
@@ -45,7 +45,7 @@ def test_sending_is_off_unless_configured(tmp_path):
         token = h.tokens()["access_token"]
         assert "send_message" not in {t["name"] for t in h.rpc("tools/list", token=token).json()["result"]["tools"]}
         assert h.tool("send_message", MESSAGE, token)["isError"]
-        assert "may_send_to" not in str(h.tool("list_accounts", {}, token))
+        assert "send" not in str(h.tool("list_accounts", {}, token))
         assert h.engine.sent == [] and not (tmp_path / "sent.sqlite3").exists()
 
 
@@ -60,7 +60,7 @@ def test_a_message_is_sent(h, token):
     content = {k: v for k, v in MESSAGE.items() if k != "account"}
     assert h.engine.sent == [{"account_name": "main"} | content | reply]
     accounts = h.tool("list_accounts", {}, token)["structuredContent"]["accounts"]
-    assert accounts[0]["may_send_to"] == ["boss@example.com", "team.example"]
+    assert accounts[0]["can_send"] and accounts[0]["may_send_only_to"] == ["boss@example.com", "team.example"]
 
 
 @pytest.mark.parametrize("extra", [
@@ -73,19 +73,22 @@ def test_other_engine_options_never_reach_the_engine(h, token, extra):
     assert all(args == {"account_name": "main"} | content for args in h.engine.sent)
 
 
-@pytest.mark.parametrize("address", [
+OTHERS = [
     "someone@example.com", "boss@example.com.evil.example", "x@sub.team.example", "x@notteam.example",
     "x@team.example.",
     "boss@example.com, x@evil.example", "boss@example.com\nBcc: x@evil.example", "boss@example.com\n",
     "Boss <boss@example.com>", "boss@example.com <x@evil.example>", '"boss@example.com"@evil.example',
     "x@evil.example(boss@example.com)", "boss@example.com;x@evil.example", "@team.example", "team.example", "",
     "x@evil.example@team.example", "x%evil.example@example.com", "bоss@example.com", "boss@exаmple.com", "*", "x@*",
-])
-@pytest.mark.parametrize("field", ["to", "cc"])
-def test_other_recipients_are_refused(h, token, address, field):
-    people = {"to": ["boss@example.com"]} | {field: ["boss@example.com", address]}
-    result = h.tool("send_message", MESSAGE | people, token)
-    assert result["isError"] and "not sent" in str(result) and h.engine.sent == []
+]
+
+
+def test_other_recipients_are_refused(h, token):
+    for address in OTHERS:
+        for field in ("to", "cc"):
+            people = {"to": ["boss@example.com"]} | {field: ["boss@example.com", address]}
+            result = h.tool("send_message", MESSAGE | people, token)
+            assert result["isError"] and "not sent" in str(result) and h.engine.sent == [], (address, field)
 
 
 def test_headers_must_be_one_line(h, token):
@@ -95,36 +98,43 @@ def test_headers_must_be_one_line(h, token):
     assert h.engine.sent == []
 
 
-def test_a_login_from_before_cannot_send(tmp_path):
+def test_turning_sending_on_or_off_needs_no_new_login(tmp_path):
+    """ChatGPT asks for the scopes it saw when the connection was added, even after they change."""
     with harness(tmp_path) as h:
         old = h.tokens()
     creds = (tmp_path / "credentials.json").read_text()
-    (tmp_path / "credentials.json").unlink()
-    with harness(tmp_path, SENDING) as h:
+
+    def again(settings):
+        (tmp_path / "credentials.json").unlink()
+        return harness(tmp_path, settings)
+
+    with again(SENDING) as h:
         (tmp_path / "credentials.json").write_text(creds)
         renewed = h.refresh(old["refresh_token"]).json()
-        everything = "mail.read mail.draft mail.send"
-        more = {"grant_type": "refresh_token", "refresh_token": renewed["refresh_token"], "scope": everything}
-        assert h.exchange(None, **more).status_code == 400
-        client, refresh = chatgpt_client(CLIENT, everything.split()), h.provider.load_refresh_token
-        token = asyncio.run(refresh(client, renewed["refresh_token"]))
-        forced = asyncio.run(h.provider.exchange_refresh_token(client, token, everything.split()))
-        assert forced.scope == "mail.read mail.draft"
-        for token in (old["access_token"], renewed["access_token"], forced.access_token):
-            assert not h.tool("list_accounts", {}, token)["isError"]
-            result = h.tool("send_message", MESSAGE, token)
-            assert result["isError"] and "revoke" in str(result)
-        assert h.engine.sent == []
+        for n, token in enumerate((old["access_token"], renewed["access_token"])):
+            assert not h.tool("send_message", MESSAGE | {"subject": f"{n}"}, token)["isError"]
+        assert len(h.engine.sent) == 2
+    with again("") as h:
+        # From a version that listed a scope for sending.
+        assert h.authorize(scope="mail.read mail.draft mail.send").headers["location"].startswith("https://mail.example")
+        assert "error=invalid_scope" in h.authorize(scope="mail.read mail.delete").headers["location"]
 
 
-def test_the_login_page_says_who_may_be_written_to(h):
-    english = h.http.get(h.login_path()).text
-    assert "SEND mail in your name to boss@example.com, team.example, up to 3 messages a day" in english
-    assert "cannot send" not in english and "cannot delete or move" in english
-    chinese = h.http.get(h.login_path(), headers={"Accept-Language": "zh-CN"}).text
-    assert "以你的名义发送邮件给 boss@example.com, team.example,每天最多 3 封" in chinese and "不能发送" not in chinese
-    without = h.http.get(h.login_path(scope="mail.read mail.draft")).text
-    assert "SEND" not in without and "cannot send" in without
+def test_the_login_page_says_what_is_possible(tmp_path):
+    chinese = {"Accept-Language": "zh-CN"}
+    for settings, english_text, chinese_text in (
+        (HOST, "<li>Send mail in your name</li>", "<li>用你的名义发送邮件</li>"),
+        (SENDING, "Send mail in your name to boss@example.com, team.example",
+         "只能发给：boss@example.com、team.example"),
+        ("", "It cannot send, delete or move mail.", "它不能发送、删除或移动邮件。"),
+    ):  # fmt: skip
+        folder = tmp_path / str(len(settings))
+        folder.mkdir()
+        with harness(folder, settings) as h:
+            for page, text in ((h.http.get(h.login_path()), english_text),
+                               (h.http.get(h.login_path(), headers=chinese), chinese_text)):  # fmt: skip
+                assert text in page.text and "owner@example.com" in page.text
+                assert ("cannot send" in page.text or "不能发送" in page.text) is (settings == "")
 
 
 def test_the_limit_and_repeats_survive_a_restart(tmp_path):
@@ -138,7 +148,7 @@ def test_the_limit_and_repeats_survive_a_restart(tmp_path):
     send(engine, 1)
     with pytest.raises(NotSent, match="same message"):
         send(engine, 1, to=["A@example.com"])
-    clock.now += 3601
+    clock.now += 601
     send(engine, 1)
     send(engine, 2)
     with pytest.raises(NotSent, match="limit of 3 messages"):
@@ -234,72 +244,74 @@ class Reader(FakeEngine):
         paths = [Path(p) for p in args.get("attachments", [])]
         self.paths += paths
         self.files.append({p.name: p.read_bytes() for p in paths})
-        assert all(p.parent.stat().st_mode & 0o077 == 0 for p in paths)
+        assert all(p.parent.parent.stat().st_mode & 0o077 == 0 for p in paths)
         if self.fail:
             raise self.fail
         return await super().call(tool, args)
 
 
 @pytest.mark.parametrize("fail", [None, EngineError("refused"), EngineError("no answer", uncertain=True)])
-def test_text_files_are_attached_and_then_deleted(tmp_path, fail):
+def test_files_are_attached_and_then_deleted(tmp_path, fail):
     engine, log = Reader(fail), []
-    files = [("报价 表.csv", "名称,价格\n苹果,3\n"), ("plain.csv", "a,b\n"), ("说明.md", "# 你好\n")]
+    files = [("报价 表.csv", "苹果,3\n".encode()), ("a.pdf", b"%PDF")]
     sending = MailSender(engine, Outbox(tmp_path), log.append).send(account(), message(), files)
     if fail and not fail.uncertain:
         with pytest.raises(NotSent):
             asyncio.run(sending)
     else:
         result = asyncio.run(sending)
-        assert fail or result["attached"] == ["报价 表.csv", "plain.csv", "说明.md"]
-    table = b"\xef\xbb\xbf" + "名称,价格\n苹果,3\n".encode()
-    assert engine.files == [{"报价 表.csv": table, "plain.csv": b"a,b\n", "说明.md": "# 你好\n".encode()}]
-    assert len(engine.paths) == 3 and not any(p.exists() or p.parent.exists() for p in engine.paths)
-    assert log[0]["files"] == 3 and "报价" not in str(log) and "苹果" not in str(log)
+        assert fail or result["attached"] == ["报价 表.csv", "a.pdf"]
+    assert engine.files == [dict(files)]
+    assert len(engine.paths) == 2 and not any(p.exists() or p.parent.exists() for p in engine.paths)
+    assert log[0]["files"] == 2 and "报价" not in str(log) and "苹果" not in str(log)
 
 
 def test_a_changed_file_makes_a_new_message(tmp_path):
     sender = MailSender(Reader(), Outbox(tmp_path))
-    asyncio.run(sender.send(account(), message(), [("a.txt", "one")]))
-    asyncio.run(sender.send(account(), message(), [("a.txt", "two")]))
+    asyncio.run(sender.send(account(), message(), [("a.txt", b"one")]))
+    asyncio.run(sender.send(account(), message(), [("a.txt", b"two")]))
     with pytest.raises(NotSent, match="same message"):
-        asyncio.run(sender.send(account(), message(), [("a.txt", "two")]))
+        asyncio.run(sender.send(account(), message(), [("a.txt", b"two")]))
 
 
-BAD_NAMES = [
-    "../a.txt", "/etc/passwd", "/etc/a.txt", "a/b.txt", "a\\b.txt", "..", ".txt", "..txt", "a", "a.exe", "a.txt.exe",
-    "a.html", "a.docx", "a.txt\n", "a\n.txt", "a\0.txt", "a\u202etxt.exe", "a\u202eexe.txt", "x" * 61 + ".txt", "",
-]
+def test_chatgpt_can_attach_files(h, token, monkeypatch, caplog):
+    """The form of the file object is prescribed by OpenAI: these four properties, two of them required."""
+    tools = {t["name"]: t for t in h.rpc("tools/list", token=token).json()["result"]["tools"]}
+    for name in ("send_message", "save_draft"):
+        schema = tools[name]["inputSchema"]
+        assert tools[name]["_meta"]["openai/fileParams"] == ["files"]
+        assert schema["properties"]["files"]["type"] == "array" and "files" not in schema["required"]
+        file = schema["$defs"][schema["properties"]["files"]["items"]["$ref"].split("/")[-1]]
+        assert file["required"] == ["download_url", "file_id"]
+        types = {k: v["type"] for k, v in file["properties"].items()}
+        assert types == dict.fromkeys(("download_url", "file_id", "mime_type", "file_name"), "string")
 
+    async def download(links, log):
+        log({"event": "file", "host": "files.oaiusercontent.com"})
+        return [(link.file_name, b"%PDF") for link in links]
 
-def test_unsafe_file_names_are_refused(h, token):
-    for name in BAD_NAMES:
-        with pytest.raises(BadFile), attached([(name, "x")]):
-            pass
-        for tool in ("send_message", "save_draft"):
-            result = h.tool(tool, MESSAGE | {"text_files": [{"name": name, "content": "x"}]}, token)
-            assert result["isError"], name
-    assert h.engine.sent == h.engine.drafts == []
-
-
-def test_a_refused_file_uses_up_nothing(tmp_path):
-    sender = MailSender(Reader(), Outbox(tmp_path))
-    for files in ([("a.exe", "x")], [("a.txt", "x"), ("a.txt", "y")]):
-        with pytest.raises(NotSent, match="file"):
-            asyncio.run(sender.send(account(send_limit=1), message(), files))
-    assert asyncio.run(sender.send(account(send_limit=1), message(), [("a.txt", "x")]))["status"] == "sent"
-
-
-def test_chatgpt_can_attach_text_files(h, token):
-    files = {"text_files": [{"name": "a.txt", "content": "Hello file"}]}
-    sent = h.tool("send_message", MESSAGE | files, token)["structuredContent"]
-    draft = h.tool("save_draft", MESSAGE | files, token)["structuredContent"]
-    assert sent["attached"] == draft["attached"] == ["a.txt"] and draft["sent"] is False
+    monkeypatch.setattr("mail_mcp.attachments.download", download)
+    link = {"download_url": "https://files.oaiusercontent.com/1", "file_id": "file_1", "file_name": "b.pdf"}
+    files = {"text_files": [{"name": "a.txt", "content": "Hello file"}], "files": [link], "attachment_count": 2}
+    with caplog.at_level(logging.INFO, logger="mail_mcp.audit"):
+        sent = h.tool("send_message", MESSAGE | files, token)["structuredContent"]
+        draft = h.tool("save_draft", MESSAGE | files, token)["structuredContent"]
+    assert '"host": "files.oaiusercontent.com"' in caplog.text
+    assert sent["attached"] == draft["attached"] == ["a.txt", "b.pdf"] and draft["sent"] is False
     for args in (h.engine.sent[0], h.engine.drafts[0]):
-        [path] = args["attachments"]
-        assert path.endswith("/a.txt") and not Path(path).exists() and "text_files" not in args
-    for wrong in ("/etc/passwd", ["/etc/passwd"], [{"name": "a.txt"}], [{"name": "a.txt", "content": ""}]):
-        assert h.tool("send_message", MESSAGE | {"subject": "2", "text_files": wrong}, token)["isError"]
-    assert len(h.engine.sent) == 1
+        assert [Path(p).name for p in args["attachments"]] == ["a.txt", "b.pdf"]
+        assert not any(Path(p).exists() for p in args["attachments"]) and not {"text_files", "files"} & set(args)
+
+    wrong = [
+        {"text_files": ["/etc/passwd"]}, {"text_files": [{"name": "a.txt", "content": ""}]}, {"files": ["file_1"]},
+        {"files": "/mnt/data/b.pdf"}, {"files": [{"file_id": "file_1"}]}, {"attachment_count": 1},
+        {"text_files": [{"name": "../a.txt", "content": "x"}]},
+    ]
+    for n, args in enumerate(wrong):
+        for tool in ("send_message", "save_draft"):
+            changes = {"subject": f"wrong {n}", "attachment_count": 1} | args
+            assert h.tool(tool, MESSAGE | changes, token)["isError"], args
+    assert len(h.engine.sent) == len(h.engine.drafts) == 1
 
 
 def test_audit_names_recipients_but_no_content(h, token, caplog):
@@ -312,20 +324,30 @@ def test_audit_names_recipients_but_no_content(h, token, caplog):
     assert "Hello" not in text and "Hi" not in text
 
 
-HOST, ANYONE = 'smtp_host = "s.example"\n', 'send_to = ["*"]\n'
+@pytest.mark.parametrize("rule", ["", 'send_to = ["*"]'])
+def test_anyone_can_be_written_to_without_a_limit_unless_configured(tmp_path, rule):
+    with harness(tmp_path, HOST + rule) as h:
+        token = h.tokens()["access_token"]
+        for n in range(25):
+            args = MESSAGE | {"to": [f"someone@place{n}.example"], "subject": f"{n}"}
+            assert not h.tool("send_message", args, token)["isError"]
+        assert "may_send_only_to" not in str(h.tool("list_accounts", {}, token))
+        assert h.tool("send_message", MESSAGE | {"to": ["a@x.example\nBcc: b@x.example"]}, token)["isError"]
+        assert len(h.engine.sent) == 25
 
 
 @pytest.mark.parametrize("lines", [
-    HOST, ANYONE, HOST + "send_to = []", HOST + 'send_to = "*"', HOST + 'send_to = ["*.example.com"]',
+    ANYONE, HOST + "send_to = []", HOST + 'send_to = "*"', HOST + 'send_to = ["*.example.com"]',
     HOST + 'send_to = ["*@example.com"]', HOST + 'send_to = ["@example.com"]', HOST + 'send_to = ["com"]',
-    HOST + 'send_to = [""]', HOST + ANYONE + "smtp_tls = false", HOST + ANYONE + "send_limit = 0",
-    HOST + ANYONE + "send_limit = true", 'sender_name = "A\\nBcc: x@evil.example"',
+    HOST + 'send_to = [""]', HOST + ANYONE + "smtp_tls = false", HOST + "send_limit = -1",
+    HOST + "send_limit = true", 'sender_name = "A\\nBcc: x@evil.example"',
 ])
 def test_unclear_sending_settings_are_rejected(tmp_path, lines):
     path = tmp_path / "c.toml"
     start = 'public_url = "https://m.example"\nstate_dir = "/x"\nengine = "fake"\n[accounts.main]\naddress = "a@b.c"\n'
-    path.write_text(start + HOST + ANYONE)
-    load(path)
+    for fine in (HOST, HOST + ANYONE, HOST + "send_limit = 0"):
+        path.write_text(start + fine)
+        load(path)
     path.write_text(start + lines)
     with pytest.raises(ConfigError, match="accounts.main"):
         load(path)
@@ -360,7 +382,7 @@ REFUSED = {"status": "failed", "mailbox": "Sent Messages", "detail": None}
     (True, None, [1, 2], True, ["Copies in Sent: 2", "save_sent_copy = false"]),
     (True, REFUSED, [0, 1], True, ["refused to save", "Copies in Sent Messages: 1", "save_sent_copy = false"]),
     (False, NO_COPY, [0, 0, 1], True, ["Copies in Sent Messages: 1"]),
-    (False, NO_COPY, [0] * 12, False, ["Copies in Sent Messages: 0", "The message was sent"]),
+    (False, NO_COPY, [0] * 12, True, ["Copies in Sent Messages: 0", "The message was sent"]),
 ])
 def test_the_test_message_looks_for_copies(tmp_path, monkeypatch, capsys, save, answer, copies, good, says):
     counts = iter(copies)

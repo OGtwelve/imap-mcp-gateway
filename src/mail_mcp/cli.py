@@ -59,7 +59,7 @@ def main() -> None:
             print("Nothing to notify: ChatGPT has not subscribed yet.")
         sys.exit(0 if results and all(o.startswith("accepted") for _, o in results) else 1)
 
-    provider = OwnerProvider(config.state_dir, config.resource, f"{config.public_url}/login", config.scopes)
+    provider = OwnerProvider(config.state_dir, config.resource, f"{config.public_url}/login")
     if args.command == "revoke":
         provider.revoke_all()
         Store(config.state_dir).clear()

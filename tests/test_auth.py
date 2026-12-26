@@ -226,5 +226,5 @@ def test_login_page_is_locked_down(h):
 
 def test_login_page_language(h):
     path = h.login_path()
-    assert "Allow access" in h.http.get(path).text
-    assert "允许访问" in h.http.get(path, headers={"Accept-Language": "zh-CN,zh;q=0.9"}).text
+    assert "Log in and allow" in h.http.get(path).text
+    assert "登录并允许" in h.http.get(path, headers={"Accept-Language": "zh-CN,zh;q=0.9"}).text

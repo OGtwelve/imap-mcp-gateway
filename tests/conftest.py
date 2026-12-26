@@ -111,7 +111,7 @@ def harness(tmp_path, folders='readable_folders = ["INBOX"]', settings="", post=
     config = load(tmp_path / "config.toml")
     creds = create_credentials(tmp_path / "credentials.json", PASSWORD)
     clock = SimpleNamespace(now=time.time())
-    provider = OwnerProvider(tmp_path, config.resource, f"{BASE}/login", config.scopes, lambda: clock.now)
+    provider = OwnerProvider(tmp_path, config.resource, f"{BASE}/login", lambda: clock.now)
     engine = FakeEngine()
     with TestClient(build_app(config, engine, provider, post), base_url=BASE, follow_redirects=False) as http:
         yield Harness(http, engine, provider, creds, clock)

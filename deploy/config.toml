@@ -21,8 +21,8 @@ imap_port = @IMAP_PORT@
 # readable_folders = ["INBOX", "AI"]
 # Only needed if setup-mailbox cannot find the folder for drafts by itself.
 # drafts_folder = "Drafts"
-# Sending is off. To let ChatGPT send, name the server and everyone it may write to: addresses or whole domains.
-# Then run setup-mailbox, restart, and log in again from ChatGPT. The README has the details.
+# Senders to leave out when ChatGPT lists new mail. It still finds them when you ask for them.
+# quiet_senders = ["noreply@example.com", "example.net"]
+# To let ChatGPT send mail, name the server for it. Then run setup-mailbox and restart. The README has more options.
 # smtp_host = "smtp.example.com"
 # smtp_port = 465
-# send_to = ["colleague@example.com"]

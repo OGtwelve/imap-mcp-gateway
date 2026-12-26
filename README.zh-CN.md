@@ -2,14 +2,14 @@
 
 [English](README.md)
 
-让 ChatGPT(包括 [dots](https://learn.chatgpt.com/docs/dots))通过你自己的服务器使用任意 IMAP 邮箱。它删不了邮件;只有你主动开启并列出收件人之后,它才能发信。
+让 ChatGPT(包括 [dots](https://learn.chatgpt.com/docs/dots))通过你自己的服务器使用任意 IMAP 邮箱。它能读、能搜、能存草稿,需要的话还能发信,但不能删除或移动邮件。
 
 适合没有 ChatGPT 官方插件的邮箱,例如企业微信邮箱(腾讯企业邮)、QQ 邮箱、网易 163 或自建邮箱。
 
 ```
 ChatGPT ──HTTPS + OAuth──> nginx ──> mail-mcp ──> mcp-email-server ──IMAP──> 你的邮箱
                                        │
-                    邮件工具 · 登录页 · 文件夹和收件人限制 · 审计日志
+                         邮件工具 · 登录页 · 审计日志
 ```
 
 IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 处理。本项目补上的是:把它安全地放到公网上,只给你一个人用。
@@ -26,8 +26,8 @@ IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 
 | 保存草稿 | 可用。腾讯企业邮接受邮件引擎存的草稿,但从 ChatGPT 存草稿还没在上面确认过 |
 | 其他邮箱 | 走标准 IMAP,应该可用,但还没测过,见[更换邮箱服务器](#更换邮箱服务器) |
 | 得知有新邮件 | 让 dot 每小时检查一次;实时通知[还不可用](#新邮件) |
-| [发送邮件](#发送邮件) | 默认关闭。用腾讯企业邮发出的测试邮件已经收到,还没确认过从 ChatGPT 发信 |
-| 给邮件或草稿加附件 | 支持由 ChatGPT 写内容的文本文件,例如 .txt 和 .csv;PDF、Office 文件和图片[还不行](#附件) |
+| [发送邮件](#发送邮件) | 填好发信服务器就能用。用腾讯企业邮发出的测试邮件已经收到,还没确认过从 ChatGPT 发信 |
+| [附件](#附件) | 新功能。由 ChatGPT 写内容的文本文件已测试通过;由 ChatGPT 交出来的文件(PDF、Word、图片等)还没确认过,取决于你的服务器能不能连上 OpenAI 的文件地址 |
 | 删除、移动邮件,打开附件 | 不提供 |
 
 自动测试覆盖了登录流程、访问规则、安装脚本和真实的 IMAP 服务器(Dovecot)。登录页和令牌存储是本项目基于 MCP SDK 自己写的,没有经过独立审计。
@@ -39,10 +39,10 @@ IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 
 | `list_accounts` | 列出邮箱和可读的文件夹 |
 | `search_messages` | 按日期、主题、发件人或正文列出或搜索一个文件夹,默认是收件箱 |
 | `read_message` | 读一封信,不会标为已读 |
-| `save_draft` | 保存草稿,由你自己检查并发送 |
-| `send_message` | 直接发出一封邮件,[开启发信](#发送邮件)后才有 |
+| `save_draft` | 保存草稿,可以带附件,由你自己检查并发送 |
+| `send_message` | 直接发出一封邮件,可以带附件,[设置发信](#发送邮件)后才有 |
 
-没有删除、移动邮件或打开附件的工具。没开启发信时,邮件引擎本身也只有存草稿的权限,没有配置发信服务器,所以这一层即使有漏洞,也发不出、删不掉邮件。
+没有删除、移动邮件或打开附件的工具。没设置发信时,邮件引擎本身也只有存草稿的权限,没有配置发信服务器,所以这一层即使有漏洞,也发不出、删不掉邮件。
 
 ## 安全设计
 
@@ -55,7 +55,7 @@ IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 
 它**防不住**的:
 
 - **ChatGPT 读到的内容都会发给 OpenAI。** 个人套餐请先检查 "Improve the model for everyone" 开关。
-- **提示词注入。** 邮件里可能藏着写给模型的指令。本项目只能限制它在**这里**能做什么,管不了 ChatGPT 的其他工具。如果收件箱会收到登录验证码或重置密码的邮件,建议限制文件夹。开启发信后,这种邮件还可能让 ChatGPT 写信给名单里的人,所以名单要尽量短。
+- **提示词注入。** 邮件里可能藏着写给模型的指令。本项目只能限制它在**这里**能做什么,管不了 ChatGPT 的其他工具。如果收件箱会收到登录验证码或重置密码的邮件,建议限制文件夹。设置发信后,这种邮件还可能让 ChatGPT 替你发信;想限制它能写给谁,可以设置 `send_to`。
 
 ## 安装
 
@@ -140,45 +140,59 @@ ChatGPT 的连接不受影响,不用重新添加。重新运行 `install.sh inst
 
 ## 发送邮件
 
-默认关闭。开启后,ChatGPT 可以用你的名义发送纯文本邮件和回复,不需要你点发送。开启步骤:
+填好发信服务器之后,ChatGPT 就可以用你的名义发送邮件和回复,不需要你点发送。
 
 1. 在 `/etc/mail-mcp/config.toml` 里对应的邮箱下面(例如 `[accounts.main]`)加上:
 
    ```toml
    smtp_host = "smtp.example.com"
    smtp_port = 465                  # STARTTLS 用 587,目前还没实测过
-   send_to = ["colleague@example.com", "example.net"]
-   # sender_name = "你的名字"        # 收件人看到的名字,不写就显示邮箱地址
-   # send_limit = 20                # 24 小时内最多几封
-   # sent_folder = "Sent Messages"  # setup-mailbox 找不到已发送文件夹时才需要
-   # save_sent_copy = false         # test-send 提示时才需要;smtp.exmail.qq.com 和 smtp.qq.com 会自动关闭
    ```
 
-   `send_to` 可以写邮箱地址,也可以写整个域名。`"*"` 表示任何人,不建议用。
 2. 运行 `sudo mail-mcp-admin setup-mailbox`。它会用同一个密码再登录一次发信服务器,不会发出邮件。然后运行 `sudo systemctl restart mail-mcp`。
-3. 运行 `sudo mail-mcp-admin test-send colleague@example.com`。这会真的发一封带小附件的测试邮件,并在已发送文件夹里找副本,可能要等一分钟。
-4. 运行 `sudo mail-mcp-admin revoke`,再到 ChatGPT 里重新连接并登录。开启发信之前的登录不能发信。登录页必须列出 ChatGPT 能写信给谁;如果没有列出,或者没看到 `send_message` 工具,在连接页点 **Refresh**,还不行就删掉连接重新添加。
+3. 运行 `sudo mail-mcp-admin test-send you@example.net`。这会真的发一封带小附件的测试邮件,并在已发送文件夹里找副本,可能要等一分钟。
+4. 在 [chatgpt.com/plugins](https://chatgpt.com/plugins) 打开这个连接,点 **Refresh**,让 ChatGPT 看到 `send_message`。不用重新登录。
 
-不管 ChatGPT 怎么要求,网关都会执行这些规则:
+默认可以发给任何人,不限封数。下面这些都是可选的:
 
-- 只能发给 `send_to` 里的人,其他人会让 ChatGPT 改存草稿。
-- 24 小时内最多 `send_limit` 封,一小时内不会重复发同一封。
-- 正文只有纯文本,可以附上[文本文件](#附件);不能密送,不能改发件人名字和回复地址。
-- 如果连接恰好在关键时刻断开,会告诉 ChatGPT 结果不确定、不要重发。
+```toml
+sender_name = "你的名字"           # 收件人看到的名字,不写就显示邮箱地址
+send_to = ["example.net", "colleague@example.com"]   # 只允许发给这些域名和地址
+send_limit = 50                   # 24 小时内最多几封
+sent_folder = "Sent Messages"     # setup-mailbox 找不到已发送文件夹时才需要
+save_sent_copy = false            # test-send 提示时才需要
+```
 
-网关无法判断某封邮件是不是你要求发的,这取决于 ChatGPT,它不一定会先问你。想逐封确认的话,就不要开启发信,自己发送草稿。
+正文是纯文本。不支持密送,也不支持换发件地址或回复地址。
 
-增减收件人:改 `send_to` 后重启。关闭发信:删掉 `smtp_host` 和 `send_to`,再做一次第 2 步。
+应答太慢时,ChatGPT 有时会重复调用,所以同一封邮件 10 分钟内不会发第二次。如果连接恰好在关键时刻断开,会告诉 ChatGPT 结果不确定、不要重发。
+
+发送前会不会先问你,由 ChatGPT 决定。想逐封确认的话,就不要填 `smtp_host`,自己发送草稿。要关闭发信,删掉 `smtp_host`,再做一次第 2 步。
 
 ### 附件
 
-由 ChatGPT 自己写内容的文件可以作为附件,邮件和草稿都行,最多五个,每个不超过 10 万字符:`.txt`、`.csv`、`.tsv`、`.md`、`.json`、`.xml`、`.yaml` 和 `.ics`。例如:「把这个表格做成 CSV 文件,发给 colleague@example.com。」邮件发出或草稿存好之后,服务器上的文件就会删除。
+直接用你自己的话说就行,例如「把这个表格做成 CSV 文件,发给 colleague@example.com」或「把我刚上传的 PDF 附上」。邮件和草稿都支持,全部附件加起来不超过 10 MB。
 
-PDF、Word、Excel 和图片还不能作为附件,不管是你上传的还是 ChatGPT 生成的。这类文件 ChatGPT 会以下载链接的形式交出来,而中国大陆的服务器能不能稳定访问这些链接,还没有结论。
+| 文件类型 | 怎么拿到 |
+| --- | --- |
+| `.txt`、`.csv`、`.tsv`、`.md`、`.json`、`.xml`、`.yaml`、`.ics` | ChatGPT 直接把内容写在请求里 |
+| PDF、Word、Excel、PowerPoint、OpenDocument、图片、音频、`.mp4`、`.zip` | ChatGPT 给出链接,由你的服务器从 OpenAI 下载 |
+
+有文件没拿到,就不会发信。邮件发出或草稿存好之后,服务器上的文件就会删除。
+
+第二类取决于你的服务器的网络。2026 年 12 月在中国大陆的一台服务器上实测:
+
+| OpenAI 的文件地址 | 连接成功次数 |
+| --- | --- |
+| `files.oaiusercontent.com` | 8 次成功 0 次 |
+| `sdmntpr….oaiusercontent.com` | 8 次成功 4 次,网关最多会试 12 次 |
+| `oaisdmntpr….blob.core.windows.net` | 16 次成功 16 次 |
+
+用哪个地址由 ChatGPT 决定。试过之后,`sudo journalctl -u mail-mcp | grep '"event": "file"'` 会显示用的是哪个。
 
 ### 已发送邮件的副本
 
-网关会把每封已发邮件存一份到已发送文件夹。腾讯企业邮不允许这样做:它会返回 `Mail has saved by smtp!`,并自己存一份,可能要过一会儿才出现。据反映 QQ 邮箱也一样。所以用它们的服务器发信时,网关不再存副本。
+网关会把每封已发邮件存一份到已发送文件夹。腾讯企业邮不允许这样做,会返回 `Mail has saved by smtp!`,据反映 QQ 邮箱也一样。所以用它们的服务器发信时,网关不再存副本。至少有一次测试里,腾讯企业邮自己存了一份,但可能要一分钟以上才出现。
 
 ## 日常操作
 
@@ -196,11 +210,21 @@ PDF、Word、Excel 和图片还不能作为附件,不管是你上传的还是 Ch
 
 ### 现在能用的:每小时检查一次
 
-给 dot 一个长期任务,把示例里的发件人换成你自己的:
+给 dot 一个长期任务,把示例里的发件人换成你自己的,也可以直接[屏蔽](#屏蔽发件人):
 
 > 每小时检查一次我的收件箱,列出上次检查之后收到的邮件。忽略订阅、推广和自动通知,以及来自 news@example.com 和 example.net 的所有邮件。来自 boss@example.com 的一定要告诉我。其余的告诉我发件人、主题,以及要不要回复。只有从主题看不出来时才打开邮件。如果没有需要告诉我的,就不要发消息。
 
 过滤是 ChatGPT 自己做的,所以它仍会看到每封新邮件的发件人和主题。
+
+### 屏蔽发件人
+
+完全不想被打扰的发件人,可以加到 `/etc/mail-mcp/config.toml` 里对应的邮箱下面,再运行 `sudo systemctl restart mail-mcp`:
+
+```toml
+quiet_senders = ["noreply@example.com", "example.net"]   # 邮箱地址或整个域名
+```
+
+之后像每小时检查这样直接列邮件时,会跳过它们,只说明跳过了几封。邮件都还在:按发件人、主题或正文里的词去查,照样能查到。
 
 ### 还不能用的:实时通知
 

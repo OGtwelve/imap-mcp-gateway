@@ -63,7 +63,8 @@ def main():
         failed = setup("testpass\n")
         assert failed.returncode == 1 and "for sending failed" in failed.stderr, failed.stderr
         assert (state / "engine/engine.sqlite3").read_bytes() == before, "a failed setup must keep the old settings"
-        own = f"[accounts.own]\n{box}{smtp}save_sent_copy = false\n"
+        anyone = smtp.replace('send_to = ["example.net"]\n', "")
+        own = f"[accounts.own]\n{box}{anyone}save_sent_copy = false\n"
         config.write_text(start + smtp + f"[accounts.quiet]\n{box}{own}")
         done = setup("testpass\n" * 3)
         print(done.stdout or done.stderr)
@@ -71,7 +72,10 @@ def main():
         assert "Copies of sent mail: left to the mail server" in done.stdout
         assert sink.logins == [True, True] and sink.received == []
 
-        server = subprocess.Popen([BIN, "serve", "--config", str(config)], stdout=subprocess.PIPE, text=True)
+        (Path(tmp) / "files").mkdir()
+        environment = os.environ | {"TMPDIR": f"{tmp}/files"}
+        serve = [BIN, "serve", "--config", str(config)]
+        server = subprocess.Popen(serve, stdout=subprocess.PIPE, text=True, env=environment)
         checks = [subprocess.Popen([BIN, *a, "--config", str(config)], stdout=subprocess.PIPE, text=True)
                   for a in (["check"], ["test-send", "me@example.net"])]  # fmt: skip
         try:
@@ -87,8 +91,9 @@ def main():
                 send = lambda **a: h.tool("send_message", {"account": "main", "subject": "s", "body": "b"} | a, token)
                 body = "你好,\n收到,谢谢。\n.\n" + "长" * 2000
                 reply = {"subject": "回复:季度报告初稿", "body": body, "in_reply_to": "<1@example.com>"}
-                files = {"text_files": [{"name": "报价 表.csv", "content": "名称,价格\n苹果,3\n"},
-                                        {"name": "a.txt", "content": "长" * 60_000}]}  # fmt: skip
+                table, text = "名称,价格\n苹果,3\n", "长" * 60_000
+                texts = [{"name": "报价 表.csv", "content": table}, {"name": "a.txt", "content": text}]
+                files = {"text_files": texts, "attachment_count": 2}
                 sent = send(to=["zhang@example.net"], cc=["li@example.net"], **reply, **files)["structuredContent"]
                 draft = {"account": "main", "to": ["any@example.com"], "subject": "draft", "body": "b"} | files
                 assert h.tool("save_draft", draft, token)["structuredContent"]["attached"] == ["报价 表.csv", "a.txt"]
@@ -102,7 +107,7 @@ def main():
                 assert send(to=["lost@example.net"])["isError"]
                 assert send(to=["x@example.org"])["isError"]
                 assert send(account="quiet", to=["zhang@example.net"])["isError"]
-                alone = send(account="own", to=["own@example.net"])["structuredContent"]
+                alone = send(account="own", to=["own@example.org"])["structuredContent"]
                 assert alone["status"] == "sent" and "copy_saved_in" not in alone, alone
         finally:
             server.terminate()
@@ -114,7 +119,8 @@ def main():
         assert "main: sent, with one attachment, subject: 测试邮件" in test and "Copies in Sent Messages: 1" in test
 
         everyone = sorted(p for _, people, _ in sink.received for p in people)
-        assert everyone == sorted(f"{n}@example.net" for n in ("zhang", "li", "ok", "lost", "me", "own")), everyone
+        expected = [f"{n}@example.net" for n in ("zhang", "li", "ok", "lost", "me")] + ["own@example.org"]
+        assert everyone == sorted(expected), everyone
         assert all(sender == USER for sender, _, _ in sink.received)
         [raw] = [m for _, people, m in sink.received if "zhang@example.net" in people]
         received = email.message_from_bytes(raw[:-3].replace(b"\r\n..", b"\r\n."), policy=email.policy.default)
@@ -133,7 +139,7 @@ def main():
         assert len(imap.search(None, "ALL")[1][0].split()) == 3, "one copy each: the reply, half, and the test message"
         assert logs.count('"tool": "send_message"') == 8, logs
         assert "季度" not in logs and "收到" not in logs and "报价" not in logs and token not in logs
-        assert not list(Path(tempfile.gettempdir()).glob("mail-mcp-*")), "attached files must be deleted"
+        assert not list((Path(tmp) / "files").iterdir()), "attached files must be deleted"
         for path in state.rglob("*"):
             assert path.stat().st_mode & 0o077 == 0, path
     print("E2E SENDING OK")

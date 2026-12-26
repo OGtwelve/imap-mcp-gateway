@@ -4,7 +4,7 @@ import logging
 import pytest
 from conftest import dumps
 
-from mail_mcp.config import ConfigError, load
+from mail_mcp.config import Account, ConfigError, load
 from mail_mcp.engine import ENGINE_TOOLS, EngineError, FakeEngine, ImapEngine
 
 INBOX = {"account": "main", "folder": "INBOX"}
@@ -107,11 +107,44 @@ def test_dangerous_draft_arguments_never_reach_the_engine(h, token, extra):
     assert all(not (set(args) & set(extra)) for _, args in h.engine.calls)
 
 
-def test_read_scope_cannot_draft(h):
+QUIET = 'quiet_senders = ["Billing@example.com", "news.example"]'
+
+
+@pytest.mark.parametrize("h", [QUIET], indirect=True)
+def test_muted_senders_are_left_out_unless_asked_for(h, token):
+    everything = {"101", "102"}
+    listed = h.tool("search_messages", INBOX, token)["structuredContent"]
+    assert [m["email_id"] for m in listed["emails"]] == ["101"] and listed["left_out_from_muted_senders"] == 1
+    for args in ({"include_quiet": True}, {"sender": "example.com"}, {"subject": ""} | {"include_quiet": True}):
+        found = h.tool("search_messages", INBOX | args, token)["structuredContent"]
+        assert {m["email_id"] for m in found["emails"]} == everything and "left_out_from_muted_senders" not in found
+    for args in ({"sender": "billing"}, {"subject": "invoice"}, {"text": "invented invoice"}):
+        found = h.tool("search_messages", INBOX | args, token)["structuredContent"]
+        assert [m["email_id"] for m in found["emails"]] == ["102"], args
+    assert not h.tool("read_message", INBOX | {"email_id": "102"}, token)["isError"]
+
+
+@pytest.mark.parametrize("sender,quiet", [
+    ("Billing <billing@example.com>", True), ("BILLING@EXAMPLE.COM", True), ('"News, daily" <a@news.example>', True),
+    ("billing@example.com <boss@example.com>", False), ("a@sub.news.example", False),
+    ("Boss <boss@example.com>", False), ("", False),
+])
+def test_muted_senders_are_matched_by_address(sender, quiet):
+    assert Account("main", "a@b.c", quiet_senders=("billing@example.com", "news.example")).is_quiet(sender) is quiet
+
+
+@pytest.mark.parametrize("value", ['"x@y.z"', '["*"]', '["Shop <x@y.z>"]'])
+def test_unclear_muted_senders_are_rejected(tmp_path, value):
+    path = tmp_path / "c.toml"
+    start = 'public_url = "https://m.example"\nstate_dir = "/x"\nengine = "fake"\n[accounts.main]\naddress = "a@b.c"\n'
+    path.write_text(f"{start}quiet_senders = {value}")
+    with pytest.raises(ConfigError, match="quiet_senders"):
+        load(path)
+
+
+def test_one_login_covers_everything_that_is_set_up(h):
     token = h.tokens(scope="mail.read")["access_token"]
-    assert not h.tool("list_accounts", {}, token)["isError"]
-    assert h.tool("save_draft", DRAFT, token)["isError"]
-    assert h.engine.calls == []
+    assert not h.tool("save_draft", DRAFT, token)["isError"]
 
 
 def test_draft_scope_alone_cannot_use_the_server(h):

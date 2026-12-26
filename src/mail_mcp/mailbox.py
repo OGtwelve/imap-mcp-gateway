@@ -138,7 +138,8 @@ def setup_mailbox(config: Config) -> None:
                 log_in_to_smtp(account, password)
             except (OSError, smtplib.SMTPException) as e:
                 sys.exit(f"{account.name}: login to {account.smtp_host} for sending failed: {e}")
-            print(f"  Sending: login to {account.smtp_host} works. Allowed recipients: {', '.join(account.send_to)}")
+            people = ", ".join(account.send_to) or "anyone"
+            print(f"  Sending: login to {account.smtp_host} works. Allowed recipients: {people}")
             if account.save_sent_copy:
                 sent = pick(account.sent_folder, SENT, folders)
                 if sent is None:
@@ -153,8 +154,8 @@ def setup_mailbox(config: Config) -> None:
     _engine(config, "config", "init", "--database", str(config.engine_home / "engine.sqlite3"))
     revision = _find(_engine(config, "config", "policy"), "revision")
     # The engine may save drafts to anyone. It has no delete or move grant. Only accounts that the owner set up for
-    # sending get SMTP settings and a send grant. This program checks who may be written to, because the engine has
-    # only one list for drafts and sending.
+    # sending get SMTP settings and a send grant. This program checks send_to, because the engine has only one list
+    # for drafts and sending.
     policy = ("--allowed-mutations", "draft", "--allowed-recipients", "*")
     _engine(config, "config", "update-policy", "--expected-revision", str(revision), *policy)
     for account, password, drafts, sent in ready:
@@ -194,7 +195,7 @@ def send_test(config: Config, address: str) -> None:
     """Send an invented message the way ChatGPT would, and see what the mail server does with it."""
     account = next((a for a in config.accounts.values() if a.can_send and a.may_send_to(address)), None)
     if account is None:
-        sys.exit(f"{address} is not allowed; set smtp_host and add it to send_to in the config, then set up again")
+        sys.exit(f"cannot send to {address}: smtp_host is not set in the config, or send_to does not list the address")
     sys.exit(0 if asyncio.run(_send_test(config, account, address)) else 1)
 
 
@@ -205,7 +206,7 @@ async def _send_test(config: Config, account: Account, address: str, wait: float
         "subject": f"测试邮件 Test message {secrets.token_hex(3)}",
         "body": "这是 imap-mcp-gateway 发出的测试邮件。\nThis is a test message from imap-mcp-gateway.\n",
     }
-    files = [("测试附件 test.txt", "测试附件。\nThis is a test attachment.\n")]
+    files = [("测试附件 test.txt", "测试附件。\nThis is a test attachment.\n".encode())]
     try:
         result = await MailSender(engine, Outbox(config.state_dir)).send(account, message, files)
     except NotSent as e:
@@ -235,7 +236,7 @@ async def _send_test(config: Config, account: Account, address: str, wait: float
     if not copies:
         print("  The message was sent, but no copy has appeared. Look again in a few minutes. If there is still none,")
         print("  your provider may have a setting to keep mail that was sent through SMTP.")
-    return copies > 0
+    return copies > 0 or not account.save_sent_copy
 
 
 async def _find_sent_folder(engine: ImapEngine, account: Account) -> str | None:
