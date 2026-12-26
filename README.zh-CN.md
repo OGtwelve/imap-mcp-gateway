@@ -14,7 +14,7 @@ ChatGPT ──HTTPS + OAuth──> nginx ──> mail-mcp ──> mcp-email-serv
 
 IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 处理。本项目补上的是:把它安全地放到公网上,只给你一个人用。
 
-> **状态:早期。** 自动测试覆盖了登录流程、访问规则、安装脚本和真实的 IMAP 服务器(Dovecot)。还没有在真实的 ChatGPT 连接和商业邮箱上确认过。登录页和令牌存储是本项目基于 MCP SDK 自己写的,没有经过独立审计。
+> **状态:早期。** 自动测试覆盖了登录流程、访问规则、安装脚本和真实的 IMAP 服务器(Dovecot)。已在 ChatGPT Plus 账号上连通,还没有在商业邮箱上确认过。登录页和令牌存储是本项目基于 MCP SDK 自己写的,没有经过独立审计。
 
 ## ChatGPT 能做什么
 
@@ -89,6 +89,7 @@ sudo -E bash install.sh go-live
 
 - 新邮件不会主动通知 ChatGPT,可以让 dot 定时查看。
 - 不支持 Outlook.com 和 Microsoft 365,它们的 IMAP 已不接受密码登录。
+- 超过 1 万封的文件夹,直接列邮件只看最近的;要看更早的,请指定时间范围。
 - 每次调用都会启动一次 IMAP 引擎,约两秒;空闲时不占进程。
 
 MIT 许可。与 OpenAI、腾讯无关联。

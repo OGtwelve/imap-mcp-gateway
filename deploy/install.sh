@@ -76,7 +76,9 @@ install_all() {
   [[ -x /opt/mail-mcp/venv/bin/python ]] || python3 -m venv /opt/mail-mcp/venv
   local pip=(/opt/mail-mcp/venv/bin/python -m pip --disable-pip-version-check install -q)
   "${pip[@]}" -i "$PIP_INDEX" --require-hashes --only-binary :all: -r "$HERE/requirements.lock"
-  "${pip[@]}" --no-deps --no-index --force-reinstall "$HERE"/imap_mcp_gateway-*.whl
+  local wheel # the newest, in case an older package was unpacked in the same folder
+  wheel=$(printf '%s\n' "$HERE"/imap_mcp_gateway-*.whl | sort -V | tail -1)
+  "${pip[@]}" --no-deps --no-index --force-reinstall "$wheel"
   if [[ ! -f /etc/mail-mcp/config.toml ]]; then
     render config.toml > /etc/mail-mcp/config.toml
     chown root:mailmcp /etc/mail-mcp/config.toml; chmod 640 /etc/mail-mcp/config.toml

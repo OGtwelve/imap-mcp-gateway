@@ -4,7 +4,7 @@ import asyncio
 import itertools
 import os
 import sys
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -26,6 +26,25 @@ def engine_env(home: Path) -> dict[str, str]:
 
 class Engine(Protocol):
     async def call(self, tool: str, args: dict[str, Any]) -> dict[str, Any]: ...
+
+
+async def list_messages(engine: Engine, args: dict[str, Any]) -> dict[str, Any]:
+    """List one folder quickly, whatever its size."""
+    # Without a filter the engine first indexes 1,000 full headers, which can outlast CALL_TIMEOUT on every call.
+    # Any filter skips that, and an empty subject matches everything.
+    args = {"subject": ""} | args
+    # The engine refuses to sort more than 10,000 messages. Look at recent mail only in such folders.
+    end = datetime.fromisoformat(args["before"]) if "before" in args else datetime.now(UTC)
+    for days in (None, 1095, 365, 90):
+        since = {} if days is None else {"since": (end - timedelta(days=days)).isoformat()}
+        try:
+            result = await engine.call("list_emails_metadata", args | since)
+        except EngineError as e:
+            if "query_too_broad" not in str(e) or "since" in args:
+                raise
+        else:
+            return result | ({"only_since": since["since"]} if since else {})
+    raise EngineError("too many messages; choose a shorter period with since and before")
 
 
 class ImapEngine:

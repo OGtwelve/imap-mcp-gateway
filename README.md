@@ -20,8 +20,8 @@ IMAP is handled by [mcp-email-server](https://github.com/Wh1isper/mcp-email-serv
 needed to put it on the public internet for one person.
 
 > **Status: early.** Automated tests cover the login flow, the access rules, the installer and a real IMAP server
-> (Dovecot). It has not yet been confirmed with a live ChatGPT connection or a commercial mail provider. The login
-> page and token storage are this project's own code, built on the MCP SDK, and have had no independent audit.
+> (Dovecot). It works with ChatGPT on a Plus account, but is not yet confirmed with a commercial mail provider. The
+> login page and token storage are this project's own code, built on the MCP SDK, and have had no independent audit.
 
 ## What ChatGPT can do
 
@@ -107,6 +107,7 @@ Afterwards, ask ChatGPT to list the inbox again. If that or the login fails, `su
 
 - New mail does not notify ChatGPT. Ask your dot to check on a schedule.
 - Outlook.com and Microsoft 365 do not work, because they no longer accept passwords over IMAP.
+- In folders with more than 10,000 messages, a plain listing covers recent mail only. Ask for a period to go further back.
 - Each call starts the IMAP engine, which takes about two seconds and leaves no process running in between.
 
 ## Develop

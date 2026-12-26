@@ -10,9 +10,10 @@ import shutil
 import ssl
 import subprocess
 import sys
+import time
 
 from .config import Account, Config
-from .engine import EngineError, ImapEngine, engine_env
+from .engine import EngineError, ImapEngine, engine_env, list_messages
 
 
 def decode_folder(raw: str) -> str:
@@ -36,7 +37,8 @@ def parse_folders(rows: list) -> dict[str, bool]:
     return folders
 
 
-def list_folders(account: Account, password: str) -> dict[str, bool]:
+def list_folders(account: Account, password: str) -> tuple[dict[str, bool], str]:
+    """Return the folders and how fast the inbox answers."""
     if account.imap_tls:
         client = imaplib.IMAP4_SSL(
             account.imap_host, account.imap_port, ssl_context=ssl.create_default_context(), timeout=15
@@ -45,7 +47,27 @@ def list_folders(account: Account, password: str) -> dict[str, bool]:
         client = imaplib.IMAP4(account.imap_host, account.imap_port, timeout=15)
     with client:
         client.login(account.address, password)
-        return parse_folders(client.list()[1])
+        return parse_folders(client.list()[1]), measure_inbox(client)
+
+
+def measure_inbox(client: imaplib.IMAP4) -> str:
+    """Time the steps that listing the inbox needs, so that a slow server can be told from a large folder."""
+    report = "INBOX:"
+    try:
+        started = time.monotonic()
+        client.select("INBOX", readonly=True)
+        uids = (client.uid("SEARCH", "ALL")[1][0] or b"").split()
+        report += f" {len(uids)} messages, search {time.monotonic() - started:.1f}s"
+        for count, what, item in ((500, "dates", "(INTERNALDATE)"), (25, "headers", "(BODY.PEEK[HEADER])")):
+            if chosen := uids[-count:]:
+                started = time.monotonic()
+                client.uid("FETCH", b",".join(chosen).decode(), item)
+                report += f", {len(chosen)} {what} {time.monotonic() - started:.1f}s"
+    except (OSError, imaplib.IMAP4.error) as e:
+        report += f" then stopped: {e}"
+        client.shutdown()
+        client.state = "LOGOUT"  # nothing more can be sent on this connection
+    return report
 
 
 def pick_drafts(account: Account, folders: dict[str, bool]) -> str | None:
@@ -77,7 +99,7 @@ def setup_mailbox(config: Config) -> None:
     for account in config.accounts.values():
         password = getpass.getpass(f"Mail client password for {account.address}: ")
         try:
-            folders = list_folders(account, password)
+            folders, speed = list_folders(account, password)
         except (OSError, imaplib.IMAP4.error) as e:
             sys.exit(f"{account.name}: login failed: {e}")
         print(f"{account.name}: login works. Folders on the server:")
@@ -89,6 +111,7 @@ def setup_mailbox(config: Config) -> None:
         if drafts is None:
             sys.exit(f"{account.name}: cannot tell which folder holds drafts; set drafts_folder in the config")
         print(f"  Drafts are saved in: {drafts}")
+        print(f"  {speed}")
         ready.append((account, password, drafts))
 
     shutil.rmtree(config.engine_home, ignore_errors=True)
@@ -128,7 +151,7 @@ async def _check(config: Config) -> bool:
         try:
             engine = ImapEngine(config.engine_home, config.search_encoding)
             args = {"account_name": account.name, "mailbox_role": "drafts", "page_size": 1}
-            await engine.call("list_emails_metadata", args)
+            await list_messages(engine, args)
             print(f"{account.name}: drafts folder found")
         except EngineError as e:
             good = False
@@ -138,8 +161,11 @@ async def _check(config: Config) -> bool:
             base = {"account_name": account.name, "mailbox": folder}
             try:
                 engine = ImapEngine(config.engine_home, config.search_encoding)
-                result = await engine.call("list_emails_metadata", base | {"page_size": 25})
-                print(f"{where}: {result['total']} messages, listing works")
+                started = time.monotonic()
+                result = await list_messages(engine, base | {"page_size": 25})
+                seconds = f"{time.monotonic() - started:.1f}s"
+                period = f" since {result['only_since'][:10]}" if "only_since" in result else ""
+                print(f"{where}: {result['total']} messages{period}, listing works ({seconds})")
                 sample = next((m for m in result["emails"] if _chinese(m["subject"])), None)
                 if sample is None:
                     print(f"{where}: no Chinese subject among the latest 25, so Chinese search was not tested")
@@ -148,7 +174,7 @@ async def _check(config: Config) -> bool:
                 hits = {}
                 for encoding in ("auto", "quoted"):
                     engine = ImapEngine(config.engine_home, encoding)
-                    found = await engine.call("list_emails_metadata", base | {"subject": word, "page_size": 100})
+                    found = await list_messages(engine, base | {"subject": word, "page_size": 100})
                     right = all(word in m["subject"] for m in found["emails"])
                     hits[encoding] = right and sample["email_id"] in {m["email_id"] for m in found["emails"]}
                 print(f"{where}: Chinese search: auto={_word(hits['auto'])} quoted={_word(hits['quoted'])}")

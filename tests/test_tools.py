@@ -1,11 +1,12 @@
 import asyncio
 import logging
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import dumps
 
 from mail_mcp.config import ConfigError, load
-from mail_mcp.engine import ENGINE_TOOLS, EngineError, FakeEngine, ImapEngine
+from mail_mcp.engine import ENGINE_TOOLS, EngineError, FakeEngine, ImapEngine, list_messages
 
 INBOX = {"account": "main", "folder": "INBOX"}
 EVERY_FOLDER = pytest.mark.parametrize("h", [""], indirect=True)
@@ -43,6 +44,34 @@ def test_other_folders_are_refused_before_the_engine(h, token, folder):
         result = h.tool(name, {"account": "main", "folder": folder} | extra, token)
         assert result["isError"] and "Archived" not in dumps(result)
     assert h.engine.calls == []
+
+
+def test_plain_listing_skips_the_slow_index(h, token):
+    result = h.tool("search_messages", INBOX, token)["structuredContent"]
+    assert result["total"] == 2 and "only_since" not in result
+    assert h.engine.calls[-1][1]["subject"] == ""
+
+
+class HugeFolder(FakeEngine):
+    """Accepts only periods of up to a year."""
+
+    async def call(self, tool, args):
+        result = await super().call(tool, args)
+        end = datetime.fromisoformat(args["before"]) if "before" in args else datetime.now(UTC)
+        if "since" not in args or end - datetime.fromisoformat(args["since"]) > timedelta(days=366):
+            raise EngineError("query_too_broad: metadata search exceeded 10000 candidate UIDs")
+        return result
+
+
+def test_a_huge_folder_is_limited_to_recent_mail():
+    engine = HugeFolder()
+    before = "2027-01-01T00:00:00+08:00"
+    result = asyncio.run(list_messages(engine, {"mailbox": "INBOX", "before": before}))
+    assert result["total"] == 2 and result["only_since"] == "2026-01-01T00:00:00+08:00"
+    assert len(engine.calls) == 3
+    with pytest.raises(EngineError, match="query_too_broad"):
+        asyncio.run(list_messages(engine, {"mailbox": "INBOX", "since": "2001-01-01T00:00:00+00:00"}))
+    assert len(engine.calls) == 4, "a period chosen by the caller is never changed"
 
 
 def test_message_in_another_folder_is_not_reachable_by_id(h, token):

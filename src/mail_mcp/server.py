@@ -24,7 +24,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .auth import SCOPES, LoginRefused, OwnerProvider
 from .config import Account, Config
-from .engine import Engine, EngineError
+from .engine import Engine, EngineError, list_messages
 
 audit = logging.getLogger("mail_mcp.audit")
 
@@ -78,7 +78,9 @@ def build_app(config: Config, engine: Engine, provider: OwnerProvider) -> Starle
         started = time.monotonic()
         outcome = "error"
         try:
-            result = await engine.call(tool, {"account_name": name, **args})
+            args = {"account_name": name, **args}
+            listing = tool == "list_emails_metadata"
+            result = await (list_messages(engine, args) if listing else engine.call(tool, args))
             outcome = "ok"
             return result
         except EngineError as e:
@@ -112,7 +114,10 @@ def build_app(config: Config, engine: Engine, provider: OwnerProvider) -> Starle
         page: Annotated[int, Field(ge=1, le=1000)] = 1,
         page_size: Annotated[int, Field(ge=1, le=25)] = 10,
     ) -> dict[str, Any]:
-        """List or search messages in one folder, newest first. Returns no bodies; use read_message for those."""
+        """List or search messages in one folder, newest first. Returns no bodies; use read_message for those.
+
+        If the result has only_since, the folder is very large and older mail was left out: set since and before.
+        """
         check_folder(account_for(account), folder)
         args: dict[str, Any] = {"mailbox": folder, "page": page, "page_size": page_size, "order": "desc"}
         optional = {

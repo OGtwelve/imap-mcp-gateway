@@ -57,6 +57,16 @@ def seed():
         msg["Subject"], msg["From"], msg["To"] = Header(subject, "utf-8"), "Zhang <z@example.com>", USER
         msg["Message-ID"], msg["Date"] = f"<{abs(hash(subject))}@example.com>", "Sat, 26 Dec 2026 10:00:00 +0800"
         assert m.append(folder, None, None, msg.as_bytes())[0] == "OK"
+    # A folder above the engine's limit of 10,000 messages: old copies of one message, and two recent ones.
+    m.create("Huge")
+    old = b"From: a@example.com\r\nSubject: old\r\nDate: Wed, 01 Jan 2020 00:00:00 +0000\r\n\r\nx\r\n"
+    m.append("Huge", None, '"01-Jan-2020 00:00:00 +0000"', old)
+    m.select("Huge")
+    for _ in range(14):
+        assert m.copy("1:*", "Huge")[0] == "OK"
+        m.noop()
+    for subject in (b"recent 1", b"recent 2"):
+        m.append("Huge", None, None, old.replace(b"old", subject))
     return m
 
 
@@ -77,6 +87,7 @@ def main():
         setup = run("setup-mailbox", input="testpass\n", start_new_session=True)
         print(setup.stdout or setup.stderr[-600:])
         assert setup.returncode == 0 and "[readable] AI" in setup.stdout and "saved in: Drafts" in setup.stdout
+        assert "INBOX: 1 messages, search" in setup.stdout and "1 headers" in setup.stdout, setup.stdout
         pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
         server = subprocess.Popen(serve_command(state, config), **pipes)
         checker = subprocess.Popen([BIN, "check", "--config", str(config)], stdout=subprocess.PIPE, text=True)
@@ -104,6 +115,8 @@ def main():
                 assert "长" in call("read_message", more)["structuredContent"]["message"]["body"]
                 inbox = call("search_messages", {})["structuredContent"]
                 assert [m["subject"] for m in inbox["emails"]] == ["机密 PRIVATE"], inbox
+                huge = call("search_messages", {"folder": "Huge"})["structuredContent"]
+                assert {m["subject"] for m in huge["emails"]} == {"recent 1", "recent 2"} and huge["only_since"], huge
                 assert call("search_messages", {"folder": "Missing"})["isError"]
                 reply = {"to": ["new@example.net"], "subject": "回复:季度报告初稿", "body": "收到"}
                 reply["in_reply_to"] = hit[0]["message_id"]
