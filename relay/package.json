@@ -1,0 +1,12 @@
+{
+  "name": "mail-mcp-relay",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "wrangler deploy", "test": "node --test" },
+  "devDependencies": { "wrangler": "^4" },
+  "cloudflare": {
+    "bindings": {
+      "RELAY_KEY": { "description": "A long random key that only your gateway knows, from: openssl rand -hex 32" }
+    }
+  }
+}

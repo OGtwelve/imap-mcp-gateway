@@ -121,6 +121,9 @@ subscribe and whether your server can reach ChatGPT's callback address. It sends
 If a step fails, `sudo journalctl -u mail-mcp | grep mcp_events` shows how far it got. While a subscription exists, its
 callback address and signing key are stored on your server. `sudo mail-mcp-admin revoke` deletes them.
 
+A server in mainland China can receive the subscription but cannot reach the callback address, so `reason` is
+`unreachable`. The [relay](relay/README.md) solves that; the gateway will use it from the next release on.
+
 ## Limits
 
 - New mail does not notify ChatGPT yet. Ask your dot to check on a schedule, or help test the trial below.

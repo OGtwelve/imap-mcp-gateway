@@ -96,6 +96,8 @@ ChatGPT 可以通过 [MCP Events](https://developers.openai.com/plugins/build/mc
 
 哪一步不通,可以用 `sudo journalctl -u mail-mcp | grep mcp_events` 看走到了哪里。订阅存在期间,回调地址和签名密钥会存在你的服务器上,`sudo mail-mcp-admin revoke` 会删掉它们。
 
+中国大陆的服务器能收到订阅请求,但连不上回调地址,日志里的 `reason` 会是 `unreachable`。[中转程序](relay/README.md)可以解决,网关从下一版开始支持。
+
 ## 限制
 
 - 新邮件暂时不会主动通知 ChatGPT,可以让 dot 定时查看,或帮忙测试上面的试验功能。
