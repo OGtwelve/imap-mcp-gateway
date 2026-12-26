@@ -41,7 +41,7 @@
 | --- | --- |
 | 📥 列出、读取、搜索邮件 | ✅ 已在腾讯企业邮和 ChatGPT Plus 上使用 |
 | 📝 保存草稿 | 🧪 测试通过，还没在真实邮箱上从 ChatGPT 确认过 |
-| 📤 [发送邮件](docs/sending.zh-CN.md) | 🧪 用腾讯企业邮发出的测试邮件已收到，还没确认过从 ChatGPT 发信 |
+| 📤 [发送邮件](docs/sending.zh-CN.md) | ✅ 已在腾讯企业邮和 ChatGPT Plus 上使用 |
 | 📎 [附件](docs/sending.zh-CN.md#附件) | 🧪 文本和 CSV 测试通过；PDF、Office 文件和图片刚做好，还没确认过 |
 | ⏰ [每小时检查新邮件](docs/new-mail.zh-CN.md) | ✅ 已在 dot 上使用 |
 | ⚡ [实时通知](docs/new-mail.zh-CN.md#还不能用的实时通知) | ❌ 还不行 |
