@@ -39,6 +39,9 @@ All of these answered with a valid certificate in December 2026. The port is 993
 unless the table says otherwise. Only Tencent Exmail has been used with a real mailbox. If you try another one, please
 open an issue with the output of `check`.
 
+For Gmail, Outlook and iCloud Mail, ChatGPT has its own plugins, which need no server. They are listed here only for
+completeness.
+
 | Provider | `imap_host` | `smtp_host` | Password to enter |
 | --- | --- | --- | --- |
 | Tencent Exmail (WeCom mail) | `imap.exmail.qq.com` | `smtp.exmail.qq.com` | Client-specific password if secure login is on. An administrator may have to allow IMAP. See the [steps](#tencent-exmail-step-by-step) |

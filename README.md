@@ -53,10 +53,13 @@ As of December 2026. The project is young.
 ![163 and 126: should work](https://img.shields.io/badge/163_·_126-should_work-dbab09)
 ![Alibaba Mail: should work](https://img.shields.io/badge/Alibaba_Mail-should_work-dbab09)
 ![Feishu Mail: should work](https://img.shields.io/badge/Feishu_Mail-should_work-dbab09)
-![Gmail: should work](https://img.shields.io/badge/Gmail-should_work-dbab09)
 ![Self-hosted: should work](https://img.shields.io/badge/self--hosted-should_work-dbab09)
-![iCloud Mail: uncertain](https://img.shields.io/badge/iCloud_Mail-uncertain-lightgrey)
-![Outlook: not supported](https://img.shields.io/badge/Outlook-not_supported-d73a49)
+![Gmail: official plugin](https://img.shields.io/badge/Gmail-official_plugin-1d4fd7)
+![Outlook: official plugin](https://img.shields.io/badge/Outlook-official_plugin-1d4fd7)
+![iCloud Mail: official plugin](https://img.shields.io/badge/iCloud_Mail-official_plugin-1d4fd7)
+
+**Gmail, Outlook or iCloud?** ChatGPT has its own plugins for them at [chatgpt.com/plugins](https://chatgpt.com/plugins).
+Use those: they need no server.
 
 "Should work" means that the server answers, but nobody has reported a real mailbox yet. Tried one? Please
 [open an issue](https://github.com/OGtwelve/imap-mcp-gateway/issues). Addresses and passwords for each are in
