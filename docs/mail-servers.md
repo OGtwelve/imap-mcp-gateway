@@ -42,6 +42,11 @@ open an issue with the output of `check`.
 For Gmail, Outlook and iCloud Mail, ChatGPT has its own plugins, which need no server. They are listed here only for
 completeness.
 
+As of December 2026, we found no official ChatGPT plugin for the others. Two of them have an official interface for other
+AI tools: [Alibaba Mail](https://help.aliyun.com/zh/document_detail/2925708.html), for its AI premium edition only, and
+[Feishu](https://open.feishu.cn/document/mcp_open_tools/feishu-cli-let-ai-actually-do-your-work-in-feishu), as a
+command-line tool.
+
 | Provider | `imap_host` | `smtp_host` | Password to enter |
 | --- | --- | --- | --- |
 | Tencent Exmail (WeCom mail) | `imap.exmail.qq.com` | `smtp.exmail.qq.com` | Client-specific password if secure login is on. An administrator may have to allow IMAP. See the [steps](#tencent-exmail-step-by-step) |

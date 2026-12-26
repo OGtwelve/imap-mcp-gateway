@@ -34,6 +34,8 @@ ChatGPT 的连接不受影响，不用重新添加。重新运行 `install.sh in
 
 Gmail、Outlook 和 iCloud 邮箱有 ChatGPT 官方插件，不需要服务器，建议直接用；列在这里只是供参考。
 
+截至 2026 年 12 月，其他几家没有找到 ChatGPT 官方插件。其中两家有官方接口，给别的 AI 工具用：[阿里邮箱](https://help.aliyun.com/zh/document_detail/2925708.html)（仅限 AI 尊享版）和[飞书](https://open.feishu.cn/document/mcp_open_tools/feishu-cli-let-ai-actually-do-your-work-in-feishu)（命令行工具）。
+
 | 邮箱 | `imap_host` | `smtp_host` | 填什么密码 |
 | --- | --- | --- | --- |
 | 腾讯企业邮（企业微信邮箱） | `imap.exmail.qq.com` | `smtp.exmail.qq.com` | 开了安全登录的用客户端专用密码，见[步骤](#企业微信邮箱怎么开启)；可能要管理员先放行 IMAP |
