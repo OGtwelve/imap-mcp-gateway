@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from email.header import Header
 from email.mime.text import MIMEText
 from pathlib import Path
@@ -123,50 +124,65 @@ def main():
                 h = conftest.Harness(http, None, None, creds, SimpleNamespace(now=time.time() - 30))
                 token = h.tokens()["access_token"]
                 call = lambda name, args: timed(name, lambda: h.tool(name, {"account": "main"} | args, token))
-                accounts = timed("list_accounts", lambda: h.tool("list_accounts", {}, token))["structuredContent"]
-                assert {"INBOX", "AI", "Drafts"} <= set(accounts["accounts"][0]["readable_folders"]), accounts
-                listed = call("search_messages", {"folder": "AI"})["structuredContent"]
-                assert listed["total"] == 2, listed
-                hit = call("search_messages", {"folder": "AI", "subject": "季度报告"})["structuredContent"]["emails"]
-                assert [m["subject"] for m in hit] == ["季度报告初稿"], hit
-                message = call("read_message", {"folder": "AI", "email_id": hit[0]["email_id"]})
-                body = message["structuredContent"]["message"]["body"]
-                assert "TRUNCATED" in body
-                more = {"folder": "AI", "email_id": hit[0]["email_id"], "body_offset": 20_000}
-                assert "长" in call("read_message", more)["structuredContent"]["message"]["body"]
-                inbox = call("search_messages", {})["structuredContent"]
-                assert {m["subject"] for m in inbox["emails"]} == {"机密 PRIVATE", "Second message"}, inbox
-                huge = call("search_messages", {"folder": "Huge"})["structuredContent"]
-                assert {m["subject"] for m in huge["emails"]} == {"recent 1", "recent 2"} and huge["only_since"], huge
-                assert call("search_messages", {"folder": "Missing"})["isError"]
-                [event] = h.rpc("events/list", {}, token).json()["result"]["events"]
-                assert event["name"] == "mail.received"
                 deaf = {"account": "deaf", "folder": "AI"}
-                for words in ({"subject": "季度报告"}, {"sender": "zhang", "subject": "初稿"}):
-                    found = call("search_messages", deaf | words)["structuredContent"]
-                    assert [m["subject"] for m in found["emails"]] == ["季度报告初稿"], found
-                assert call("search_messages", deaf | {"sender": "nobody"})["structuredContent"]["emails"] == []
-                shifts = deaf | {"folder": "Dates", "subject": "shift"}
-                rows, more = [], {}
-                while True:
-                    part = call("search_messages", shifts | {"page_size": 8} | more)["structuredContent"]
-                    rows += [m["subject"] for m in part["emails"]]
-                    if "more" not in part:
-                        break
-                    more = dict(w.rstrip(".").split("=") for w in part["more"].split() if "=" in w)
-                    more["page"] = int(more["page"])
-                assert rows == [f"Shift {i}" for i in range(24)], rows
-                ago = lambda hours: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600 * hours))
-                period = call("search_messages", shifts | {"since": ago(30), "before": ago(12)})["structuredContent"]
-                assert [m["subject"] for m in period["emails"]] == [f"Shift {i}" for i in range(4, 10)], period
-                for words in ({"text": "hello"}, {"folder": "Huge", "text": "hello"}, {"unread_only": True}):
-                    assert "This mail server cannot" in str(call("search_messages", deaf | words)), words
-                recent = call("search_messages", deaf | {"folder": "Huge", "subject": "recent 2"})["structuredContent"]
-                assert [m["subject"] for m in recent["emails"]] == ["recent 2"], recent
-                reply = {"to": ["new@example.net"], "subject": "回复:季度报告初稿", "body": "收到"}
-                reply["in_reply_to"] = hit[0]["message_id"]
-                draft = call("save_draft", reply)
-                assert not draft.get("isError") and draft["structuredContent"]["sent"] is False, draft
+
+                def ordinary():
+                    accounts = timed("list_accounts", lambda: h.tool("list_accounts", {}, token))["structuredContent"]
+                    assert {"INBOX", "AI", "Drafts"} <= set(accounts["accounts"][0]["readable_folders"]), accounts
+                    listed = call("search_messages", {"folder": "AI"})["structuredContent"]
+                    assert listed["total"] == 2, listed
+                    found = call("search_messages", {"folder": "AI", "subject": "季度报告"})["structuredContent"]
+                    hit = found["emails"]
+                    assert [m["subject"] for m in hit] == ["季度报告初稿"], hit
+                    message = call("read_message", {"folder": "AI", "email_id": hit[0]["email_id"]})
+                    body = message["structuredContent"]["message"]["body"]
+                    assert "TRUNCATED" in body
+                    more = {"folder": "AI", "email_id": hit[0]["email_id"], "body_offset": 20_000}
+                    assert "长" in call("read_message", more)["structuredContent"]["message"]["body"]
+                    inbox = call("search_messages", {})["structuredContent"]
+                    assert {m["subject"] for m in inbox["emails"]} == {"机密 PRIVATE", "Second message"}, inbox
+                    huge = call("search_messages", {"folder": "Huge"})["structuredContent"]
+                    assert {m["subject"] for m in huge["emails"]} == {"recent 1", "recent 2"}, huge
+                    assert huge["only_since"], huge
+                    assert call("search_messages", {"folder": "Missing"})["isError"]
+                    [event] = h.rpc("events/list", {}, token).json()["result"]["events"]
+                    assert event["name"] == "mail.received"
+                    reply = {"to": ["new@example.net"], "subject": "回复:季度报告初稿", "body": "收到"}
+                    reply["in_reply_to"] = hit[0]["message_id"]
+                    draft = call("save_draft", reply)
+                    assert not draft.get("isError") and draft["structuredContent"]["sent"] is False, draft
+
+                def ignored_words():
+                    for words in ({"subject": "季度报告"}, {"sender": "zhang", "subject": "初稿"}):
+                        found = call("search_messages", deaf | words)["structuredContent"]
+                        assert [m["subject"] for m in found["emails"]] == ["季度报告初稿"], found
+                    assert call("search_messages", deaf | {"sender": "nobody"})["structuredContent"]["emails"] == []
+                    for words in ({"text": "hello"}, {"folder": "Huge", "text": "hello"}, {"unread_only": True}):
+                        assert "This mail server cannot" in str(call("search_messages", deaf | words)), words
+                    recent = deaf | {"folder": "Huge", "subject": "recent 2"}
+                    recent = call("search_messages", recent)["structuredContent"]
+                    assert [m["subject"] for m in recent["emails"]] == ["recent 2"], recent
+
+                def ignored_words_across_days():
+                    shifts = deaf | {"folder": "Dates", "subject": "shift"}
+                    rows, more = [], {}
+                    while True:
+                        part = call("search_messages", shifts | {"page_size": 8} | more)["structuredContent"]
+                        rows += [m["subject"] for m in part["emails"]]
+                        if "more" not in part:
+                            break
+                        more = dict(w.rstrip(".").split("=") for w in part["more"].split() if "=" in w)
+                        more["page"] = int(more["page"])
+                    assert rows == [f"Shift {i}" for i in range(24)], rows
+                    ago = lambda hours: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600 * hours))
+                    period = shifts | {"since": ago(30), "before": ago(12)}
+                    period = call("search_messages", period)["structuredContent"]
+                    assert [m["subject"] for m in period["emails"]] == [f"Shift {i}" for i in range(4, 10)], period
+
+                # Independent of each other. The server runs two mail engines at a time.
+                with ThreadPoolExecutor() as pool:
+                    for part in [pool.submit(f) for f in (ordinary, ignored_words_across_days, ignored_words)]:
+                        part.result()
         finally:
             if SANDBOX:
                 subprocess.run(["sudo", "systemctl", "stop", UNIT], check=False)

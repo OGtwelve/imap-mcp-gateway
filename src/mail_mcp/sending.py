@@ -6,8 +6,10 @@ import json
 import os
 import re
 import sqlite3
+import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,8 @@ DAY = 24 * 3600
 REPEAT_WINDOW = 3600
 # A bare address only. Anything else could be read differently here than by the mail server.
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+# Plain text that a mail program opens as text. Nothing that runs, and no web pages.
+FILE_NAME = re.compile(r"[^/\\]{1,60}\.(?:txt|csv|tsv|md|json|xml|ya?ml|ics)", re.IGNORECASE)
 UNCERTAIN = (
     "It is unknown whether this message was sent. Do not send it again. Tell the owner to look in the Sent folder, or "
     "to ask the recipient."
@@ -61,20 +65,25 @@ class MailSender:
         self._log = log
         self._running: set[asyncio.Task[dict[str, Any]]] = set()
 
-    async def send(self, account: Account, message: dict[str, Any]) -> dict[str, Any]:
-        """Send one plain-text message: to, cc, subject, body, in_reply_to, references."""
+    async def send(
+        self, account: Account, message: dict[str, Any], files: Sequence[tuple[str, str]] = ()
+    ) -> dict[str, Any]:
+        """Send one plain-text message: to, cc, subject, body, in_reply_to, references. Files are names and texts."""
         # Once started, sending finishes even if ChatGPT hangs up. Stopping halfway would leave the result unknown.
-        task = asyncio.create_task(self._logged(account, message))
+        task = asyncio.create_task(self._logged(account, message, files))
         self._running.add(task)
         task.add_done_callback(self._running.discard)
         return await asyncio.shield(task)
 
-    async def _logged(self, account: Account, message: dict[str, Any]) -> dict[str, Any]:
+    async def _logged(
+        self, account: Account, message: dict[str, Any], files: Sequence[tuple[str, str]]
+    ) -> dict[str, Any]:
         record = {"tool": "send_message", "account": account.name, "recipients": recipients(message)}
+        record |= {"files": len(files)} if files else {}
         started, outcome = time.monotonic(), "error"
         try:
             check(account, message)
-            result = await self._send(account, message)
+            result = await self._send(account, message, files)
             outcome = result["status"]
             return result
         except NotSent:
@@ -83,11 +92,18 @@ class MailSender:
         finally:
             self._log(record | {"result": outcome, "seconds": round(time.monotonic() - started, 2)})
 
-    async def _send(self, account: Account, message: dict[str, Any]) -> dict[str, Any]:
-        content = json.dumps([sorted(a.lower() for a in recipients(message)), message["subject"], message["body"]])
-        row = self._outbox.reserve(account, hashlib.sha256(content.encode()).hexdigest())
+    async def _send(
+        self, account: Account, message: dict[str, Any], files: Sequence[tuple[str, str]]
+    ) -> dict[str, Any]:
+        people = sorted(a.lower() for a in recipients(message))
+        content = json.dumps([people, message["subject"], message["body"], sorted(files)])
+        row = 0
         try:
-            result = await self._engine.call("send_email", {"account_name": account.name, **message})
+            with attached(files) as extra:
+                row = self._outbox.reserve(account, hashlib.sha256(content.encode()).hexdigest())
+                result = await self._engine.call("send_email", {"account_name": account.name, **message, **extra})
+        except BadFile as e:
+            raise NotSent(str(e)) from None
         except EngineError as e:
             if e.uncertain:
                 return {"status": "unknown", "advice": UNCERTAIN}
@@ -105,13 +121,44 @@ class MailSender:
             "status": "unknown" if by_status["unknown"] else "partly sent" if by_status["failed"] else "sent",
             "accepted_for": by_status["succeeded"],
             "message_id": result.get("message_id"),
-            "copy_saved_in": copy["mailbox"] if copy["status"] == "succeeded" else None,
         }
+        if account.save_sent_copy:
+            answer["copy_saved_in"] = copy["mailbox"] if copy["status"] == "succeeded" else None
+        if files:
+            answer["attached"] = [name for name, _ in files]
         if by_status["failed"]:
             answer["refused_for"] = by_status["failed"]
         if by_status["unknown"]:
             answer["advice"] = UNCERTAIN
         return answer
+
+
+class BadFile(ValueError):
+    """A file that ChatGPT may not attach. Nothing was sent or saved."""
+
+
+@contextmanager
+def attached(files: Sequence[tuple[str, str]]) -> Iterator[dict[str, list[str]]]:
+    """Write the files where only the mail engine finds them, and delete them afterwards.
+
+    The engine attaches whatever path it is given, so paths are made here and never come from ChatGPT.
+    """
+    if not files:
+        yield {}
+        return
+    data: dict[str, bytes] = {}
+    for name, text in files:
+        if not FILE_NAME.fullmatch(name) or not name.isprintable() or name.startswith("."):
+            raise BadFile(f"file name {name!r} is not allowed; use a short name that ends in .txt, .csv, .md or .json")
+        if name in data:
+            raise BadFile(f"two files are named {name!r}")
+        # Excel reads a table as UTF-8 only if it starts with this mark.
+        mark = "\ufeff" if name.lower().endswith((".csv", ".tsv")) and not text.isascii() else ""
+        data[name] = (mark + text.removeprefix(mark)).encode()
+    with tempfile.TemporaryDirectory(prefix="mail-mcp-") as folder:
+        for name, content in data.items():
+            (Path(folder) / name).write_bytes(content)
+        yield {"attachments": [str(Path(folder) / name) for name in data]}
 
 
 def check(account: Account, message: dict[str, Any]) -> None:

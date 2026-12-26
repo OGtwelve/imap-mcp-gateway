@@ -15,7 +15,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import AnyHttpUrl, AwareDatetime, Field
+from pydantic import AnyHttpUrl, AwareDatetime, BaseModel, Field
 from starlette.applications import Starlette
 from starlette.datastructures import Headers
 from starlette.requests import Request
@@ -28,7 +28,7 @@ from .config import Account, Config
 from .engine import Engine, EngineError
 from .events import EventsApi, Post, Poster, Store
 from .search import MailSearch
-from .sending import MailSender, NotSent, Outbox
+from .sending import BadFile, MailSender, NotSent, Outbox, attached
 
 audit = logging.getLogger("mail_mcp.audit")
 
@@ -55,6 +55,21 @@ AccountName = Annotated[str, Field(max_length=256, description="Account name fro
 Folder = Annotated[str, Field(min_length=1, max_length=1024, description="Exact folder name from list_accounts.")]
 Needle = Annotated[str | None, Field(max_length=500)]
 Address = Annotated[str, Field(max_length=1024)]
+
+
+class TextFile(BaseModel):
+    name: str = Field(max_length=70, description="With its ending: .txt, .csv, .tsv, .md, .json, .xml, .yaml or .ics.")
+    content: str = Field(min_length=1, max_length=100_000, description="The complete text of the file.")
+
+
+TextFiles = Annotated[
+    list[TextFile] | None,
+    Field(
+        max_length=5,
+        description="Text files to attach. You write their content here. Files of any other kind, such as PDF, Word, "
+        "Excel or images, cannot be attached: if the owner wants one, tell them instead of leaving it out.",
+    ),
+]
 
 
 def build_app(config: Config, engine: Engine, provider: OwnerProvider, post: Post | None = None) -> Starlette:
@@ -181,6 +196,7 @@ def build_app(config: Config, engine: Engine, provider: OwnerProvider, post: Pos
         cc: Annotated[list[Address] | None, Field(max_length=20)] = None,
         in_reply_to: Annotated[str | None, Field(max_length=1000, description="message_id being answered.")] = None,
         references: Annotated[str | None, Field(max_length=8000, description="Earlier message_ids, by spaces.")] = None,
+        text_files: TextFiles = None,
     ) -> dict[str, Any]:
         """Save a new draft in the owner's Drafts folder. Nothing is sent; the owner reviews and sends it."""
         account_for(account)
@@ -190,8 +206,14 @@ def build_app(config: Config, engine: Engine, provider: OwnerProvider, post: Pos
         args: dict[str, Any] = {"to": to, "subject": subject, "body": body}
         optional = {"cc": cc, "in_reply_to": in_reply_to, "references": references}
         args |= {k: v for k, v in optional.items() if v}
-        result = await run("save_draft", account, args, recipients=to + (cc or []))
-        return {"sent": False, **result}
+        files = [(f.name, f.content) for f in text_files or []]
+        details: dict[str, Any] = {"recipients": to + (cc or [])} | ({"files": len(files)} if files else {})
+        try:
+            with attached(files) as extra:
+                result = await run("save_draft", account, args | extra, **details)
+        except BadFile as e:
+            raise ToolError(f"not saved: {e}") from None
+        return {"sent": False, **result} | ({"attached": [name for name, _ in files]} if files else {})
 
     if can_send:
 
@@ -211,6 +233,7 @@ def build_app(config: Config, engine: Engine, provider: OwnerProvider, post: Pos
             references: Annotated[
                 str | None, Field(max_length=8000, description="Earlier message_ids, by spaces.")
             ] = None,
+            text_files: TextFiles = None,
         ) -> dict[str, Any]:
             """Send a message now. It cannot be taken back.
 
@@ -228,7 +251,7 @@ def build_app(config: Config, engine: Engine, provider: OwnerProvider, post: Pos
             optional = {"cc": cc, "in_reply_to": in_reply_to, "references": references}
             message |= {k: v for k, v in optional.items() if v}
             try:
-                return await sender.send(chosen, message)
+                return await sender.send(chosen, message, [(f.name, f.content) for f in text_files or []])
             except NotSent as e:
                 raise ToolError(f"not sent: {e}") from None
 

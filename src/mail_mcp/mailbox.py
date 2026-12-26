@@ -144,6 +144,8 @@ def setup_mailbox(config: Config) -> None:
                 if sent is None:
                     sys.exit(f"{account.name}: cannot tell which folder holds sent mail; set sent_folder in the config")
                 print(f"  Copies of sent mail are saved in: {sent}")
+            else:
+                print("  Copies of sent mail: left to the mail server")
         ready.append((account, password, drafts, sent))
 
     shutil.rmtree(config.engine_home, ignore_errors=True)
@@ -203,33 +205,58 @@ async def _send_test(config: Config, account: Account, address: str, wait: float
         "subject": f"测试邮件 Test message {secrets.token_hex(3)}",
         "body": "这是 imap-mcp-gateway 发出的测试邮件。\nThis is a test message from imap-mcp-gateway.\n",
     }
+    files = [("测试附件 test.txt", "测试附件。\nThis is a test attachment.\n")]
     try:
-        result = await MailSender(engine, Outbox(config.state_dir)).send(account, message)
+        result = await MailSender(engine, Outbox(config.state_dir)).send(account, message, files)
     except NotSent as e:
         print(f"{account.name}: not sent: {e}")
         return False
-    print(f"{account.name}: {result['status']}, subject: {message['subject']}")
+    print(f"{account.name}: {result['status']}, with one attachment, subject: {message['subject']}")
     if "advice" in result:
         print(f"  {result['advice']}")
-    if result["status"] != "sent" or not account.save_sent_copy:
-        return result["status"] == "sent"
-    folder = result["copy_saved_in"]
-    if folder is None:
-        print("  The copy for the folder with sent mail could NOT be saved. Check sent_folder in the config.")
+    if result["status"] != "sent":
         return False
-    await asyncio.sleep(wait)  # some providers add a copy of their own
+    # Some mail servers keep a copy by themselves, and may take a while. Look for it whether or not one was saved here.
+    saved = result.get("copy_saved_in")
+    if account.save_sent_copy and saved is None:
+        print("  The mail server refused to save a copy. Looking for one that it keeps by itself.")
+    try:
+        folder = saved or await _find_sent_folder(engine, account)
+        if folder is None:
+            print("  Cannot tell which folder holds sent mail. Set sent_folder in the config.")
+            return False
+        copies = await _count_copies(engine, account, folder, message["subject"], bool(saved), wait)
+    except EngineError as e:
+        print(f"  Could not look for copies: {e}")
+        return False
+    print(f"  Copies in {folder}: {copies}")
+    if copies > 1 or (copies and account.save_sent_copy and not saved):
+        print("  The mail server keeps a copy by itself. Set save_sent_copy = false, then set up the mailbox again.")
+    if not copies:
+        print("  The message was sent, but no copy has appeared. Look again in a few minutes. If there is still none,")
+        print("  your provider may have a setting to keep mail that was sent through SMTP.")
+    return copies > 0
+
+
+async def _find_sent_folder(engine: ImapEngine, account: Account) -> str | None:
+    rows = (await engine.call("list_mailboxes", {"account_name": account.name}))["result"]
+    return pick(account.sent_folder, SENT, {r["name"]: [f.lower().encode() for f in r["flags"]] for r in rows})
+
+
+async def _count_copies(
+    engine: ImapEngine, account: Account, folder: str, subject: str, saved: bool, wait: float
+) -> int:
+    """Wait up to a minute for the first copy, or a few seconds for a second one."""
     since = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     args = {"account_name": account.name, "mailbox": folder, "page_size": 25, "since": since}
-    try:
+    copies = 0
+    for _ in range(3 if saved else 12):
+        await asyncio.sleep(wait)
         rows = (await MailSearch(engine)(args))["emails"]
-    except EngineError as e:
-        print(f"  Could not look into {folder}: {e}")
-        return False
-    copies = sum(r["subject"] == message["subject"] for r in rows)
-    print(f"  Copies in {folder}: {copies}")
-    if copies > 1:
-        print("  The mail server saves a copy by itself. Set save_sent_copy = false, then set up the mailbox again.")
-    return copies > 0
+        copies = sum(r["subject"] == subject for r in rows)
+        if copies > saved:
+            break
+    return copies
 
 
 async def _check(config: Config) -> bool:

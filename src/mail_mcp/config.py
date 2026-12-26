@@ -81,7 +81,8 @@ def _sending(name: str, item: dict[str, Any]) -> dict[str, Any]:
         raise ConfigError(f'accounts.{name}.send_to must list addresses, domains such as "example.com", or "*"')
     if bool(host) != bool(rules):
         raise ConfigError(f"accounts.{name}: sending needs both smtp_host and send_to")
-    tls, copy = item.get("smtp_tls", True), item.get("save_sent_copy", True)
+    # Tencent keeps a copy by itself, and answers an attempt to save one with "Mail has saved by smtp!".
+    tls, copy = item.get("smtp_tls", True), item.get("save_sent_copy", not host.lower().endswith(".qq.com"))
     if not isinstance(tls, bool) or not isinstance(copy, bool):
         raise ConfigError(f"accounts.{name}: smtp_tls and save_sent_copy must be true or false")
     if not tls and host not in {"localhost", "127.0.0.1"}:

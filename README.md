@@ -28,11 +28,12 @@ Early, but in use with Tencent Exmail and a ChatGPT Plus account. As of December
 | Login and connection from ChatGPT | Works |
 | List and read mail | Works. Listing is confirmed with Tencent Exmail |
 | Search by subject or sender | Works. Subject search is confirmed with Tencent Exmail |
-| Save a draft | Works in tests with Dovecot. With Tencent Exmail, only finding the drafts folder is confirmed |
+| Save a draft | Works. Tencent Exmail accepts drafts from the mail engine, but one from ChatGPT is not confirmed there yet |
 | Other mail providers | Should work over standard IMAP, but untested. See [Mail servers](#mail-servers) |
 | Hear about new mail | Ask your dot to check every hour. Instant notifications [do not work yet](#new-mail) |
-| [Send mail](#send-mail) | Off by default. Works in tests with a simulated mail server, not yet tried with a real provider |
-| Delete or move mail, fetch attachments | Not offered |
+| [Send mail](#send-mail) | Off by default. A test message through Tencent Exmail arrived. Not yet confirmed from ChatGPT |
+| Attach files to a message or draft | Text files that ChatGPT writes, such as .txt and .csv. PDF, Office files and images [do not work yet](#attachments) |
+| Delete or move mail, open attachments | Not offered |
 
 Automated tests cover the login flow, the access rules, the installer and a real IMAP server (Dovecot). The login page
 and token storage are this project's own code, built on the MCP SDK, and have had no independent audit.
@@ -47,7 +48,7 @@ and token storage are this project's own code, built on the MCP SDK, and have ha
 | `save_draft` | Saves a draft. You review and send it yourself |
 | `send_message` | Sends a message at once. Exists only if you [turn it on](#send-mail) |
 
-There is no tool to delete or move mail, or to fetch attachments. Unless you turn on sending, the mail engine has
+There is no tool to delete or move mail, or to open attachments. Unless you turn on sending, the mail engine has
 draft permission only and no SMTP settings, so a bug in this layer still cannot send or delete.
 
 ## Safety model
@@ -178,14 +179,14 @@ send. To turn it on:
    # sender_name = "Your Name"      # shown to recipients; the address if left out
    # send_limit = 20                # messages in 24 hours
    # sent_folder = "Sent Messages"  # only if setup-mailbox cannot find it
-   # save_sent_copy = false         # only if every sent message shows up twice
+   # save_sent_copy = false         # only if test-send says so. Off by itself for smtp.exmail.qq.com and smtp.qq.com
    ```
 
    `send_to` takes addresses and whole domains. `"*"` allows anyone, which is not recommended.
 2. Run `sudo mail-mcp-admin setup-mailbox`. It also logs in to the SMTP server, with the same password, and sends
    nothing. Then run `sudo systemctl restart mail-mcp`.
-3. Run `sudo mail-mcp-admin test-send colleague@example.com`. This sends a real test message, and checks that one copy
-   is in the folder for sent mail.
+3. Run `sudo mail-mcp-admin test-send colleague@example.com`. This sends a real test message with a small
+   attachment, and looks for a copy in the folder for sent mail. That can take a minute.
 4. Run `sudo mail-mcp-admin revoke`, then connect again in ChatGPT and log in. A login from before you turned on
    sending cannot send. The login page must name everyone ChatGPT may write to. If it does not, or if the tool
    `send_message` does not appear, select **Refresh** on the connection. If that does not help, delete the connection
@@ -195,7 +196,8 @@ The gateway enforces these rules, whatever ChatGPT asks for:
 
 - Only recipients in `send_to`. For anyone else, ChatGPT is told to save a draft.
 - At most `send_limit` messages in 24 hours, and never the same message twice within an hour.
-- Plain text only: no attachments, no hidden copies, no other sender name and no other reply address.
+- Plain text, with [text files](#attachments) attached if you like. No hidden copies, no other sender name and no other
+  reply address.
 - If the connection breaks at the wrong moment, ChatGPT is told that the result is unknown and not to send again.
 
 The gateway cannot tell whether you asked for a message. That is up to ChatGPT, which may or may not ask you first. If
@@ -203,6 +205,21 @@ you want to approve every message, leave sending off and send the drafts yoursel
 
 To add or remove a recipient, edit `send_to` and restart. To turn sending off, remove `smtp_host` and `send_to`, then
 repeat step 2.
+
+### Attachments
+
+ChatGPT can attach up to five files to a message or draft if it writes their content itself: `.txt`, `.csv`, `.tsv`,
+`.md`, `.json`, `.xml`, `.yaml` and `.ics`, up to 100,000 characters each. For example: "Send this table to
+colleague@example.com as a CSV file." The files are deleted from your server once the message is sent or saved.
+
+PDF, Word, Excel and image files cannot be attached yet, whether you uploaded them or ChatGPT made them. ChatGPT hands
+over such files as download links, and it is still open whether servers in mainland China can reach these reliably.
+
+### Copies of sent mail
+
+The gateway saves a copy of each sent message in your folder for sent mail. Tencent Exmail does not allow this: it
+answers `Mail has saved by smtp!` and keeps a copy by itself, which can take a while to appear. QQ Mail is reported to
+do the same. For their servers, the gateway therefore saves none.
 
 ## Operate
 

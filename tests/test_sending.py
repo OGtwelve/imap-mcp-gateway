@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -9,7 +10,7 @@ from mail_mcp import mailbox
 from mail_mcp.auth import chatgpt_client
 from mail_mcp.config import Account, ConfigError, load
 from mail_mcp.engine import EngineError, FakeEngine
-from mail_mcp.sending import MailSender, NotSent, Outbox
+from mail_mcp.sending import BadFile, MailSender, NotSent, Outbox, attached
 
 SENDING = 'smtp_host = "smtp.example.com"\nsend_to = ["boss@example.com", "Team.example"]\nsend_limit = 3'
 MESSAGE = {"account": "main", "to": ["boss@example.com"], "subject": "Hi", "body": "Hello"}
@@ -222,6 +223,85 @@ def test_sending_finishes_when_chatgpt_hangs_up(tmp_path):
     assert finished == ["send_email"] and [r["result"] for r in log] == ["sent"]
 
 
+class Reader(FakeEngine):
+    """Keeps what the attached files hold while the engine runs, as they are deleted afterwards."""
+
+    def __init__(self, fail=None):
+        super().__init__()
+        self.paths, self.files, self.fail = [], [], fail
+
+    async def call(self, tool, args):
+        paths = [Path(p) for p in args.get("attachments", [])]
+        self.paths += paths
+        self.files.append({p.name: p.read_bytes() for p in paths})
+        assert all(p.parent.stat().st_mode & 0o077 == 0 for p in paths)
+        if self.fail:
+            raise self.fail
+        return await super().call(tool, args)
+
+
+@pytest.mark.parametrize("fail", [None, EngineError("refused"), EngineError("no answer", uncertain=True)])
+def test_text_files_are_attached_and_then_deleted(tmp_path, fail):
+    engine, log = Reader(fail), []
+    files = [("报价 表.csv", "名称,价格\n苹果,3\n"), ("plain.csv", "a,b\n"), ("说明.md", "# 你好\n")]
+    sending = MailSender(engine, Outbox(tmp_path), log.append).send(account(), message(), files)
+    if fail and not fail.uncertain:
+        with pytest.raises(NotSent):
+            asyncio.run(sending)
+    else:
+        result = asyncio.run(sending)
+        assert fail or result["attached"] == ["报价 表.csv", "plain.csv", "说明.md"]
+    table = b"\xef\xbb\xbf" + "名称,价格\n苹果,3\n".encode()
+    assert engine.files == [{"报价 表.csv": table, "plain.csv": b"a,b\n", "说明.md": "# 你好\n".encode()}]
+    assert len(engine.paths) == 3 and not any(p.exists() or p.parent.exists() for p in engine.paths)
+    assert log[0]["files"] == 3 and "报价" not in str(log) and "苹果" not in str(log)
+
+
+def test_a_changed_file_makes_a_new_message(tmp_path):
+    sender = MailSender(Reader(), Outbox(tmp_path))
+    asyncio.run(sender.send(account(), message(), [("a.txt", "one")]))
+    asyncio.run(sender.send(account(), message(), [("a.txt", "two")]))
+    with pytest.raises(NotSent, match="same message"):
+        asyncio.run(sender.send(account(), message(), [("a.txt", "two")]))
+
+
+BAD_NAMES = [
+    "../a.txt", "/etc/passwd", "/etc/a.txt", "a/b.txt", "a\\b.txt", "..", ".txt", "..txt", "a", "a.exe", "a.txt.exe",
+    "a.html", "a.docx", "a.txt\n", "a\n.txt", "a\0.txt", "a\u202etxt.exe", "a\u202eexe.txt", "x" * 61 + ".txt", "",
+]
+
+
+def test_unsafe_file_names_are_refused(h, token):
+    for name in BAD_NAMES:
+        with pytest.raises(BadFile), attached([(name, "x")]):
+            pass
+        for tool in ("send_message", "save_draft"):
+            result = h.tool(tool, MESSAGE | {"text_files": [{"name": name, "content": "x"}]}, token)
+            assert result["isError"], name
+    assert h.engine.sent == h.engine.drafts == []
+
+
+def test_a_refused_file_uses_up_nothing(tmp_path):
+    sender = MailSender(Reader(), Outbox(tmp_path))
+    for files in ([("a.exe", "x")], [("a.txt", "x"), ("a.txt", "y")]):
+        with pytest.raises(NotSent, match="file"):
+            asyncio.run(sender.send(account(send_limit=1), message(), files))
+    assert asyncio.run(sender.send(account(send_limit=1), message(), [("a.txt", "x")]))["status"] == "sent"
+
+
+def test_chatgpt_can_attach_text_files(h, token):
+    files = {"text_files": [{"name": "a.txt", "content": "Hello file"}]}
+    sent = h.tool("send_message", MESSAGE | files, token)["structuredContent"]
+    draft = h.tool("save_draft", MESSAGE | files, token)["structuredContent"]
+    assert sent["attached"] == draft["attached"] == ["a.txt"] and draft["sent"] is False
+    for args in (h.engine.sent[0], h.engine.drafts[0]):
+        [path] = args["attachments"]
+        assert path.endswith("/a.txt") and not Path(path).exists() and "text_files" not in args
+    for wrong in ("/etc/passwd", ["/etc/passwd"], [{"name": "a.txt"}], [{"name": "a.txt", "content": ""}]):
+        assert h.tool("send_message", MESSAGE | {"subject": "2", "text_files": wrong}, token)["isError"]
+    assert len(h.engine.sent) == 1
+
+
 def test_audit_names_recipients_but_no_content(h, token, caplog):
     with caplog.at_level(logging.INFO, logger="mail_mcp.audit"):
         h.tool("send_message", MESSAGE, token)
@@ -255,19 +335,53 @@ def test_port_587_means_starttls():
     assert account(smtp_port=587).smtp_starttls and not account(smtp_port=465).smtp_starttls
 
 
-@pytest.mark.parametrize("copies,good,advice", [(0, False, False), (1, True, False), (2, True, True)])
-def test_the_test_message_reports_double_copies(tmp_path, monkeypatch, capsys, copies, good, advice):
+@pytest.mark.parametrize("host,line,expected", [
+    ("smtp.exmail.qq.com", "", False), ("smtp.qq.com", "", False),
+    ("smtp.exmail.qq.com", "save_sent_copy = true", True),
+    ("smtp.example.com", "", True), ("smtp.example.com", "save_sent_copy = false", False), ("notqq.com", "", True),
+])
+def test_tencent_keeps_the_copies_itself(tmp_path, host, line, expected):
+    path = tmp_path / "c.toml"
+    start = 'public_url = "https://m.example"\nstate_dir = "/x"\nengine = "fake"\n[accounts.main]\naddress = "a@b.c"\n'
+    path.write_text(f'{start}smtp_host = "{host}"\n{ANYONE}{line}\n')
+    assert load(path).accounts["main"].save_sent_copy is expected
+
+
+def test_no_copy_is_reported_when_the_mail_server_keeps_it(tmp_path):
+    result = asyncio.run(MailSender(FakeEngine(), Outbox(tmp_path)).send(account(save_sent_copy=False), message()))
+    assert result["status"] == "sent" and "copy_saved_in" not in result
+
+
+REFUSED = {"status": "failed", "mailbox": "Sent Messages", "detail": None}
+
+
+@pytest.mark.parametrize("save,answer,copies,good,says", [
+    (True, None, [1, 1, 1], True, ["Copies in Sent: 1"]),
+    (True, None, [1, 2], True, ["Copies in Sent: 2", "save_sent_copy = false"]),
+    (True, REFUSED, [0, 1], True, ["refused to save", "Copies in Sent Messages: 1", "save_sent_copy = false"]),
+    (False, NO_COPY, [0, 0, 1], True, ["Copies in Sent Messages: 1"]),
+    (False, NO_COPY, [0] * 12, False, ["Copies in Sent Messages: 0", "The message was sent"]),
+])
+def test_the_test_message_looks_for_copies(tmp_path, monkeypatch, capsys, save, answer, copies, good, says):
+    counts = iter(copies)
+
     class Engine(FakeEngine):
         async def call(self, tool, args):
-            if tool != "list_emails_metadata":
-                return await super().call(tool, args)
-            assert args["mailbox"] == "Sent"
+            if tool == "list_mailboxes":
+                return {"result": [{"name": n, "flags": []} for n in ("INBOX", "Sent Messages")]}
+            if tool == "send_email":
+                result = await super().call(tool, args)
+                return result | ({"sent_copy": answer} if answer else {})
+            assert args["mailbox"] == ("Sent Messages" if answer else "Sent")
             row = {"email_id": "1", "subject": self.sent[0]["subject"], "sender": ""}
             row["date"] = "2026-12-26T10:00:00+00:00"
-            return {"mailbox": "Sent", "total": copies, "emails": [row] * copies}
+            count = next(counts)
+            return {"mailbox": args["mailbox"], "total": count, "emails": [row] * count}
 
     monkeypatch.setattr(mailbox, "ImapEngine", lambda *_: Engine())
     config = SimpleNamespace(engine_home=tmp_path, search_encoding="auto", state_dir=tmp_path)
-    assert asyncio.run(mailbox._send_test(config, account(), "a@example.com", wait=0)) is good
+    box = account(save_sent_copy=save)
+    assert asyncio.run(mailbox._send_test(config, box, "a@example.com", wait=0)) is good
     output = capsys.readouterr().out
-    assert f"Copies in Sent: {copies}" in output and ("save_sent_copy = false" in output) is advice
+    assert all(words in output for words in says) and next(counts, None) is None
+    assert ("save_sent_copy = false" in output) is ("save_sent_copy = false" in says)
