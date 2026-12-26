@@ -25,26 +25,45 @@ def engine_env(home: Path) -> dict[str, str]:
 
 
 class Engine(Protocol):
+    huge_folders: set[tuple[str, str]]  # folders with more messages than the engine will sort
+
     async def call(self, tool: str, args: dict[str, Any]) -> dict[str, Any]: ...
 
 
 async def list_messages(engine: Engine, args: dict[str, Any]) -> dict[str, Any]:
     """List one folder quickly, whatever its size."""
+    folder = (str(args.get("account_name")), str(args.get("mailbox")))
+    plain = not args.keys() & {"subject", "from_address", "text", "seen", "since", "before"}
     # Without a filter the engine first indexes 1,000 full headers, which can outlast CALL_TIMEOUT on every call.
     # Any filter skips that, and an empty subject matches everything.
     args = {"subject": ""} | args
-    # The engine refuses to sort more than 10,000 messages. Look at recent mail only in such folders.
-    end = datetime.fromisoformat(args["before"]) if "before" in args else datetime.now(UTC)
-    for days in (None, 1095, 365, 90):
-        since = {} if days is None else {"since": (end - timedelta(days=days)).isoformat()}
+    if not (plain and folder in engine.huge_folders):
         try:
-            result = await engine.call("list_emails_metadata", args | since)
+            return await engine.call("list_emails_metadata", args)
         except EngineError as e:
-            if "query_too_broad" not in str(e) or "since" in args:
+            if "query_too_broad" not in str(e):
                 raise
-        else:
-            return result | ({"only_since": since["since"]} if since else {})
-    raise EngineError("too many messages; choose a shorter period with since and before")
+            if "since" in args:
+                raise EngineError("too many messages; choose a shorter period with since and before") from None
+        if plain:
+            engine.huge_folders.add(folder)
+    # The engine refuses to sort more than 10,000 messages, so go back only as far as this page needs.
+    end = datetime.fromisoformat(args["before"]) if "before" in args else datetime.now(UTC)
+    wanted = args.get("page", 1) * args.get("page_size", 10)
+    best = None
+    for days in (7, 90, 365, 1095):
+        since = (end - timedelta(days=days)).isoformat()
+        try:
+            best = await engine.call("list_emails_metadata", args | {"since": since}) | {"only_since": since}
+        except EngineError as e:
+            if "query_too_broad" not in str(e):
+                raise
+            break
+        if best["total"] >= wanted:
+            break
+    if best is None:
+        raise EngineError("too many messages; choose a shorter period with since and before")
+    return best
 
 
 class ImapEngine:
@@ -57,6 +76,7 @@ class ImapEngine:
             cwd=str(home),
         )
         self._slots = asyncio.Semaphore(2)
+        self.huge_folders: set[tuple[str, str]] = set()
 
     async def call(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
         if tool not in ENGINE_TOOLS:
@@ -82,6 +102,7 @@ class FakeEngine:
     """Invented mail for connection tests. Never contacts a mail server."""
 
     def __init__(self) -> None:
+        self.huge_folders: set[tuple[str, str]] = set()
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.drafts: list[dict[str, Any]] = []
         self._ids = itertools.count(1)

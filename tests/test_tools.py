@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import pytest
 from conftest import dumps
@@ -53,25 +53,51 @@ def test_plain_listing_skips_the_slow_index(h, token):
 
 
 class HugeFolder(FakeEngine):
-    """Accepts only periods of up to a year."""
+    """Accepts only periods of up to a year, and says how many messages each period holds."""
+
+    per_day = 1
 
     async def call(self, tool, args):
-        result = await super().call(tool, args)
+        await super().call(tool, args)
         end = datetime.fromisoformat(args["before"]) if "before" in args else datetime.now(UTC)
-        if "since" not in args or end - datetime.fromisoformat(args["since"]) > timedelta(days=366):
+        days = (end - datetime.fromisoformat(args["since"])).days if "since" in args else 9999
+        if days > 366:
             raise EngineError("query_too_broad: metadata search exceeded 10000 candidate UIDs")
-        return result
+        return {"total": days * self.per_day, "emails": []}
 
 
-def test_a_huge_folder_is_limited_to_recent_mail():
+def test_a_huge_folder_goes_back_only_as_far_as_needed():
     engine = HugeFolder()
+    ask = lambda **args: asyncio.run(list_messages(engine, {"account_name": "main", "mailbox": "INBOX"} | args))
     before = "2027-01-01T00:00:00+08:00"
-    result = asyncio.run(list_messages(engine, {"mailbox": "INBOX", "before": before}))
-    assert result["total"] == 2 and result["only_since"] == "2026-01-01T00:00:00+08:00"
-    assert len(engine.calls) == 3
-    with pytest.raises(EngineError, match="query_too_broad"):
-        asyncio.run(list_messages(engine, {"mailbox": "INBOX", "since": "2001-01-01T00:00:00+00:00"}))
-    assert len(engine.calls) == 4, "a period chosen by the caller is never changed"
+    assert ask(before=before, page_size=5)["only_since"] == "2026-12-25T00:00:00+08:00"
+    assert ask(before=before, page_size=25, page=3)["only_since"] == "2026-10-03T00:00:00+08:00"
+    assert ask(before=before, page_size=25, page=100)["total"] == 365, "the longest period that is accepted"
+    engine.calls.clear()
+    assert ask(page_size=5)["total"] == 7 and len(engine.calls) == 2
+    assert ask(page_size=5)["total"] == 7 and len(engine.calls) == 3, "remembers that the folder is huge"
+    assert ask(subject="x", page_size=5)["total"] == 7 and len(engine.calls) == 5, "a search tries all mail first"
+    with pytest.raises(EngineError, match="shorter period"):
+        ask(since="2001-01-01T00:00:00+00:00")
+    assert len(engine.calls) == 6, "a period chosen by the caller is never changed"
+
+
+@pytest.mark.parametrize("args,warned", [
+    ({"subject": "项目会议"}, False),
+    ({"subject": "没有这个词"}, True),
+    ({"text": "没有这个词"}, True),
+    ({"subject": "nothing"}, False),
+    ({}, False),
+])
+def test_chatgpt_is_warned_about_a_doubtful_search(h, token, args, warned):
+    result = h.tool("search_messages", INBOX | args, token)["structuredContent"]
+    assert ("warning" in result) is warned
+
+
+def test_chatgpt_is_warned_when_the_server_ignores_the_search(h, token, monkeypatch):
+    everything = asyncio.run(FakeEngine().call("list_emails_metadata", {"mailbox": "INBOX"}))
+    monkeypatch.setattr(h.engine, "call", lambda *_: asyncio.sleep(0, everything))
+    assert "warning" in h.tool("search_messages", INBOX | {"subject": "invoice"}, token)["structuredContent"]
 
 
 def test_message_in_another_folder_is_not_reachable_by_id(h, token):

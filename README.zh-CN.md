@@ -90,6 +90,7 @@ sudo -E bash install.sh go-live
 - 新邮件不会主动通知 ChatGPT,可以让 dot 定时查看。
 - 不支持 Outlook.com 和 Microsoft 365,它们的 IMAP 已不接受密码登录。
 - 超过 1 万封的文件夹,直接列邮件只看最近的;要看更早的,请指定时间范围。
+- 有些邮件服务器搜不准中文。`setup-mailbox` 和 `check` 会报告这个问题,搜索结果可疑时也会提醒 ChatGPT。
 - 每次调用都会启动一次 IMAP 引擎,约两秒;空闲时不占进程。
 
 MIT 许可。与 OpenAI、腾讯无关联。

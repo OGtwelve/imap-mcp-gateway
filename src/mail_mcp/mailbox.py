@@ -2,6 +2,8 @@
 
 import asyncio
 import base64
+import email
+import email.policy
 import getpass
 import imaplib
 import json
@@ -38,7 +40,7 @@ def parse_folders(rows: list) -> dict[str, bool]:
 
 
 def list_folders(account: Account, password: str) -> tuple[dict[str, bool], str]:
-    """Return the folders and how fast the inbox answers."""
+    """Return the folders and a report on how the inbox answers."""
     if account.imap_tls:
         client = imaplib.IMAP4_SSL(
             account.imap_host, account.imap_port, ssl_context=ssl.create_default_context(), timeout=15
@@ -52,22 +54,66 @@ def list_folders(account: Account, password: str) -> tuple[dict[str, bool], str]
 
 def measure_inbox(client: imaplib.IMAP4) -> str:
     """Time the steps that listing the inbox needs, so that a slow server can be told from a large folder."""
-    report = "INBOX:"
+    report = ["INBOX:"]  # kept piece by piece, so that a stall loses nothing measured before it
     try:
         started = time.monotonic()
         client.select("INBOX", readonly=True)
         uids = (client.uid("SEARCH", "ALL")[1][0] or b"").split()
-        report += f" {len(uids)} messages, search {time.monotonic() - started:.1f}s"
+        report.append(f" {len(uids)} messages, search {time.monotonic() - started:.1f}s")
         for count, what, item in ((500, "dates", "(INTERNALDATE)"), (25, "headers", "(BODY.PEEK[HEADER])")):
             if chosen := uids[-count:]:
                 started = time.monotonic()
                 client.uid("FETCH", b",".join(chosen).decode(), item)
-                report += f", {len(chosen)} {what} {time.monotonic() - started:.1f}s"
+                report.append(f", {len(chosen)} {what} {time.monotonic() - started:.1f}s")
+        probe_search(client, uids[-500:], report)
     except (OSError, imaplib.IMAP4.error) as e:
-        report += f" then stopped: {e}"
+        report.append(f" then stopped: {e}")
         client.shutdown()
         client.state = "LOGOUT"  # nothing more can be sent on this connection
-    return report
+    return "".join(report)
+
+
+# Chinese providers differ in which of these forms they understand.
+SEARCH_FORMS = (
+    ("utf-8 quoted", "UTF-8", False), ("utf-8 literal", "UTF-8", True),
+    ("gbk quoted", "GBK", False), ("gbk literal", "GBK", True), ("no charset", None, False),
+)  # fmt: skip
+
+
+def _subject(header: bytes) -> str:
+    try:
+        return str(email.message_from_bytes(header, policy=email.policy.default)["subject"] or "")
+    except Exception:  # Python's header parser fails in many ways on malformed mail, which is common in real inboxes
+        return ""
+
+
+def probe_search(client: imaplib.IMAP4, uids: list[bytes], report: list[str]) -> None:
+    """Search for a word from a recent subject in several forms. Reports how many messages matched, never the word."""
+    if not uids:
+        return
+    started = time.monotonic()
+    rows = client.uid("FETCH", b",".join(uids).decode(), "(BODY.PEEK[HEADER.FIELDS (SUBJECT)])")[1]
+    report.append(f", {len(uids)} subjects {time.monotonic() - started:.1f}s")
+    subjects = [_subject(row[1]) for row in reversed(rows) if isinstance(row, tuple)]
+    for language, pattern in (("Chinese", r"[\u4e00-\u9fff]{2,4}"), ("English", r"\b[A-Za-z]{4,12}\b")):
+        word = next((m[0] for s in subjects if (m := re.search(pattern, s))), None)
+        if word is None:
+            continue
+        expected = sum(word.lower() in s.lower() for s in subjects)
+        report.append(f"\n  {language} search, at least {expected} expected:")
+        for label, charset, literal in SEARCH_FORMS if language == "Chinese" else (("found", None, False),):
+            data = word.encode(charset or "utf-8", "ignore")
+            args = ("CHARSET", charset, "SUBJECT") if charset else ("SUBJECT",)
+            if literal:
+                client.literal = data
+            try:
+                status, found = client.uid("SEARCH", *args, *(() if literal else (b'"' + data + b'"',)))
+                result = str(len((found[0] or b"").split())) if status == "OK" else "refused"
+            except imaplib.IMAP4.abort:
+                raise
+            except imaplib.IMAP4.error:
+                result = "refused"
+            report.append(f"{'' if report[-1].endswith(':') else ','} {label} {result}")
 
 
 def pick_drafts(account: Account, folders: dict[str, bool]) -> str | None:
@@ -171,16 +217,17 @@ async def _check(config: Config) -> bool:
                     print(f"{where}: no Chinese subject among the latest 25, so Chinese search was not tested")
                     continue
                 word = _chinese(sample["subject"])
-                hits = {}
+                works = {}
                 for encoding in ("auto", "quoted"):
                     engine = ImapEngine(config.engine_home, encoding)
                     found = await list_messages(engine, base | {"subject": word, "page_size": 100})
                     right = all(word in m["subject"] for m in found["emails"])
-                    hits[encoding] = right and sample["email_id"] in {m["email_id"] for m in found["emails"]}
-                print(f"{where}: Chinese search: auto={_word(hits['auto'])} quoted={_word(hits['quoted'])}")
-                if not hits.get(config.search_encoding, True):
-                    good = False
-                    if hits["quoted"]:
+                    works[encoding] = right and sample["email_id"] in {m["email_id"] for m in found["emails"]}
+                print(f"{where}: Chinese search: auto={_word(works['auto'])} quoted={_word(works['quoted'])}")
+                if not works.get(config.search_encoding, True):
+                    # Not a reason to stop: everything else works, and search_messages warns ChatGPT.
+                    print("  -> ChatGPT cannot rely on Chinese search here. Listing, reading and drafts still work.")
+                    if works["quoted"]:
                         print('  -> set search_encoding = "quoted" in the config')
             except EngineError as e:
                 good = False

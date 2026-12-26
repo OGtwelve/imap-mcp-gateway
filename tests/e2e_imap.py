@@ -88,6 +88,9 @@ def main():
         print(setup.stdout or setup.stderr[-600:])
         assert setup.returncode == 0 and "[readable] AI" in setup.stdout and "saved in: Drafts" in setup.stdout
         assert "INBOX: 1 messages, search" in setup.stdout and "1 headers" in setup.stdout, setup.stdout
+        forms = "utf-8 quoted 1, utf-8 literal 1, gbk quoted 1, gbk literal 1"
+        assert f"Chinese search, at least 1 expected: {forms}" in setup.stdout
+        assert "English search, at least 1 expected: found 1" in setup.stdout and "机密" not in setup.stdout
         pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
         server = subprocess.Popen(serve_command(state, config), **pipes)
         checker = subprocess.Popen([BIN, "check", "--config", str(config)], stdout=subprocess.PIPE, text=True)

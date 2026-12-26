@@ -107,7 +107,10 @@ Afterwards, ask ChatGPT to list the inbox again. If that or the login fails, `su
 
 - New mail does not notify ChatGPT. Ask your dot to check on a schedule.
 - Outlook.com and Microsoft 365 do not work, because they no longer accept passwords over IMAP.
-- In folders with more than 10,000 messages, a plain listing covers recent mail only. Ask for a period to go further back.
+- In folders with more than 10,000 messages, a plain listing covers recent mail only. Ask for a period to go further
+  back.
+- Some mail servers search Chinese text incorrectly. `setup-mailbox` and `check` report this, and ChatGPT is warned
+  when a search looks doubtful.
 - Each call starts the IMAP engine, which takes about two seconds and leaves no process running in between.
 
 ## Develop
