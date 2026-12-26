@@ -16,6 +16,7 @@ def test_metadata_is_consistent(h):
     resource = h.http.get("/.well-known/oauth-protected-resource/mcp").json()
     assert resource["resource"] == f"{BASE}/mcp"
     assert resource["authorization_servers"] == [server["issuer"]]
+    assert resource["scopes_supported"] == server["scopes_supported"] == ["mail.read", "mail.draft"]
     assert server["code_challenge_methods_supported"] == ["S256"]
     assert server["client_id_metadata_document_supported"] is True
     assert server["token_endpoint_auth_methods_supported"] == ["none"]

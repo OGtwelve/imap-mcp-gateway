@@ -8,12 +8,13 @@ from typing import Annotated, Any
 from urllib.parse import parse_qs, urlparse
 
 from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.routes import create_protected_resource_routes
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import AwareDatetime, Field
+from pydantic import AnyHttpUrl, AwareDatetime, Field
 from starlette.applications import Starlette
 from starlette.datastructures import Headers
 from starlette.requests import Request
@@ -200,9 +201,15 @@ def build_app(config: Config, engine: Engine, provider: OwnerProvider) -> Starle
     # Must equal the authorization_servers entry the SDK publishes, character for character.
     issuer = str(mcp.settings.auth.issuer_url) if mcp.settings.auth else config.public_url
     well_known = "/.well-known/oauth-authorization-server"
-    # The SDK's version offers client secrets, which this server does not use.
-    app.router.routes = [r for r in app.router.routes if getattr(r, "path", None) != well_known]
-    app.router.routes += [Route(well_known, metadata), Route("/login", login, methods=["GET", "POST"])]
+    # The SDK's version offers client secrets, which this server does not use, and lists only the scope that every
+    # call needs. ChatGPT asks for the listed scopes, so it would never get permission to save drafts.
+    replaced = [
+        Route(well_known, metadata),
+        *create_protected_resource_routes(AnyHttpUrl(config.resource), [AnyHttpUrl(config.public_url)], SCOPES),
+    ]
+    paths = {r.path for r in replaced}
+    app.router.routes = [r for r in app.router.routes if getattr(r, "path", None) not in paths]
+    app.router.routes += [*replaced, Route("/login", login, methods=["GET", "POST"])]
     app.add_middleware(RefusalLog)
     return app
 

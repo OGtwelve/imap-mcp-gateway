@@ -35,8 +35,13 @@ class Harness:
     clock: SimpleNamespace
     ids: list = field(default_factory=lambda: [0])
 
+    def published_scopes(self):
+        """A client asks for the scopes that the protected resource metadata lists."""
+        return self.http.get("/.well-known/oauth-protected-resource/mcp").json()["scopes_supported"]
+
     def authorize(self, **override):
         query = {
+            "scope": " ".join(self.published_scopes()),
             "response_type": "code",
             "client_id": CLIENT,
             "redirect_uri": REDIRECT,
