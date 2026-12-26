@@ -1,0 +1,49 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m venv .venv && .venv/bin/pip install -q -e '.[dev]'
+      - run: .venv/bin/python -m pytest -q
+      - run: shellcheck deploy/*.sh
+      - run: pipx run ruff==0.14.0 check src tests
+
+  imap:
+    # The whole server under the real systemd sandbox, against a real IMAP server.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start Dovecot
+        run: |
+          docker run -d -e USER_PASSWORD='{plain}testpass' -p 127.0.0.1:31143:31143 \
+            -v "$PWD/deploy/dovecot.test.conf:/etc/dovecot/conf.d/99-test.conf:ro" dovecot/dovecot:2.4.5
+      - name: Install outside /home, which the sandbox hides
+        run: |
+          sudo install -d -o "$USER" /opt/mail-mcp /var/lib/mail-mcp-e2e
+          python3 -m venv /opt/mail-mcp/venv && /opt/mail-mcp/venv/bin/pip install -q '.[dev]'
+      - run: E2E_SYSTEMD=1 /opt/mail-mcp/venv/bin/python -W ignore tests/e2e_imap.py
+
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: bash deploy/build.sh
+      - run: docker build -q -t insttest -f deploy/Dockerfile.test deploy
+      - run: >
+          docker run --rm --add-host mail.test.example:127.0.0.1 -v "$PWD/dist/mail-mcp:/src:ro"
+          -v "$PWD/deploy/test_install.sh:/test.sh:ro" insttest bash /test.sh

@@ -1,0 +1,38 @@
+[project]
+name = "imap-mcp-gateway"
+version = "0.1.0"
+description = "Self-hosted gateway that lets ChatGPT and dots read chosen IMAP folders and save drafts"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+  "mcp-email-server==1.22.1",
+  "mcp==1.30.0",
+  "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+mail-mcp = "mail_mcp.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mail_mcp"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E402", "E731"]
+"src/mail_mcp/mailbox.py" = ["S603"] # runs a fixed command without a shell
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

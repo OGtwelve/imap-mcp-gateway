@@ -1,0 +1,18 @@
+# Only root can edit this file. Restart after a change: systemctl restart mail-mcp
+public_url = "https://@DOMAIN@"
+state_dir = "/var/lib/mail-mcp"
+
+# "fake" serves invented mail and never contacts a mail server. "imap" serves the real mailbox.
+engine = "fake"
+
+# Set to "quoted" only if `mail-mcp-admin check` says so.
+search_encoding = "auto"
+
+[accounts.main]
+address = "@MAILBOX@"
+imap_host = "@IMAP_HOST@"
+imap_port = 993
+# ChatGPT can read these folders and no others. Use exact names from `mail-mcp-admin setup-mailbox`.
+readable_folders = ["AI"]
+# Only needed if setup-mailbox cannot find the folder for drafts by itself.
+# drafts_folder = "Drafts"
