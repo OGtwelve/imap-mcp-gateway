@@ -145,8 +145,9 @@ ChatGPT 的连接不受影响,不用重新添加。重新运行 `install.sh inst
 
    ```toml
    smtp_host = "smtp.example.com"
-   smtp_port = 465                  # STARTTLS 用 587
+   smtp_port = 465                  # STARTTLS 用 587,目前还没实测过
    send_to = ["colleague@example.com", "example.net"]
+   # sender_name = "你的名字"        # 收件人看到的名字,不写就显示邮箱地址
    # send_limit = 20                # 24 小时内最多几封
    # sent_folder = "Sent Messages"  # setup-mailbox 找不到已发送文件夹时才需要
    # save_sent_copy = false         # 每封已发邮件都出现两份时才需要
@@ -155,7 +156,7 @@ ChatGPT 的连接不受影响,不用重新添加。重新运行 `install.sh inst
    `send_to` 可以写邮箱地址,也可以写整个域名。`"*"` 表示任何人,不建议用。
 2. 运行 `sudo mail-mcp-admin setup-mailbox`。它会用同一个密码再登录一次发信服务器,不会发出邮件。然后运行 `sudo systemctl restart mail-mcp`。
 3. 运行 `sudo mail-mcp-admin test-send colleague@example.com`。这会真的发一封测试邮件,并检查已发送文件夹里是不是正好一份。
-4. 运行 `sudo mail-mcp-admin revoke`,再到 ChatGPT 里重新连接并登录。登录页会列出 ChatGPT 能写信给谁。开启发信之前的登录不能发信。如果没看到 `send_message` 工具,在连接页点 **Refresh**。
+4. 运行 `sudo mail-mcp-admin revoke`,再到 ChatGPT 里重新连接并登录。开启发信之前的登录不能发信。登录页必须列出 ChatGPT 能写信给谁;如果没有列出,或者没看到 `send_message` 工具,在连接页点 **Refresh**,还不行就删掉连接重新添加。
 
 不管 ChatGPT 怎么要求,网关都会执行这些规则:
 

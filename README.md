@@ -173,8 +173,9 @@ send. To turn it on:
 
    ```toml
    smtp_host = "smtp.example.com"
-   smtp_port = 465                  # or 587 for STARTTLS
+   smtp_port = 465                  # or 587 for STARTTLS, which is untested so far
    send_to = ["colleague@example.com", "example.net"]
+   # sender_name = "Your Name"      # shown to recipients; the address if left out
    # send_limit = 20                # messages in 24 hours
    # sent_folder = "Sent Messages"  # only if setup-mailbox cannot find it
    # save_sent_copy = false         # only if every sent message shows up twice
@@ -185,9 +186,10 @@ send. To turn it on:
    nothing. Then run `sudo systemctl restart mail-mcp`.
 3. Run `sudo mail-mcp-admin test-send colleague@example.com`. This sends a real test message, and checks that one copy
    is in the folder for sent mail.
-4. Run `sudo mail-mcp-admin revoke`, then connect again in ChatGPT and log in. The login page names everyone ChatGPT
-   may write to. A login from before you turned on sending cannot send. If the tool `send_message` does not appear,
-   select **Refresh** on the connection.
+4. Run `sudo mail-mcp-admin revoke`, then connect again in ChatGPT and log in. A login from before you turned on
+   sending cannot send. The login page must name everyone ChatGPT may write to. If it does not, or if the tool
+   `send_message` does not appear, select **Refresh** on the connection. If that does not help, delete the connection
+   and add it again.
 
 The gateway enforces these rules, whatever ChatGPT asks for:
 

@@ -289,7 +289,9 @@ class OwnerProvider:
             "UPDATE tokens SET rotated=COALESCE(rotated, ?) WHERE hash=?",
             (self._now(), _digest(refresh_token.token)),
         )
-        return self._issue(row["family"], row["client"], scopes, refresh_token.scopes)
+        # Only the login page can add a permission, so a renewed token gets at most what was approved there.
+        granted = [s for s in scopes if s in refresh_token.scopes]
+        return self._issue(row["family"], row["client"], granted, refresh_token.scopes)
 
     async def load_access_token(self, token: str) -> AccessToken | None:
         row = self._get("access", token)

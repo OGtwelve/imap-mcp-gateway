@@ -165,7 +165,8 @@ def setup_mailbox(config: Config) -> None:
             sending += ["--smtp-starttls"] * account.smtp_starttls
             sending += ["--sent-folder", sent] if sent else ["--no-save-to-sent"]
         _engine(
-            config, "account", "add", account.name, "--email", account.address, "--full-name", account.address,
+            config, "account", "add", account.name, "--email", account.address,
+            "--full-name", account.sender_name or account.address,
             "--imap-host", account.imap_host, "--imap-port", str(account.imap_port), "--imap-user", account.address,
             tls, "--allowed-mutations", grants, "--drafts-mailbox", drafts, *sending, "--password-stdin",
             stdin=passwords,

@@ -31,6 +31,7 @@ class Account:
     send_limit: int = 20  # messages in 24 hours
     save_sent_copy: bool = True
     sent_folder: str = ""
+    sender_name: str = ""  # what recipients see next to the address
 
     @property
     def can_send(self) -> bool:
@@ -125,9 +126,11 @@ def load(path: str | Path) -> Config:
         if not tls and imap_host not in {"localhost", "127.0.0.1"}:
             raise ConfigError(f"accounts.{name}.imap_tls can only be off for a local test server")
         port, drafts = int(item.get("imap_port", 993)), item.get("drafts_folder", "")
-        accounts[name] = Account(
-            name, item["address"], folders, imap_host, port, tls, drafts, **_sending(name, item)
-        )
+        sender_name = item.get("sender_name", "")
+        if not isinstance(sender_name, str) or not sender_name.isprintable():
+            raise ConfigError(f"accounts.{name}.sender_name must be one line of text")
+        sending = _sending(name, item) | {"sender_name": sender_name}
+        accounts[name] = Account(name, item["address"], folders, imap_host, port, tls, drafts, **sending)
     if not accounts:
         raise ConfigError("at least one account is required")
     encoding = raw.get("search_encoding", "auto")

@@ -50,7 +50,7 @@ def main():
         box = f'address = "{USER}"\nimap_host = "127.0.0.1"\nimap_port = 31143\nimap_tls = false\n'
         start = f'public_url = "{BASE}"\nstate_dir = "{state}"\nengine = "imap"\nport = {PORT}\n[accounts.main]\n{box}'
         smtp = f'smtp_host = "127.0.0.1"\nsmtp_port = {SMTP}\nsmtp_tls = false\nsend_to = ["example.net"]\n'
-        smtp += 'sent_folder = "Sent Messages"\n'
+        smtp += 'sent_folder = "Sent Messages"\nsender_name = "张三, Example"\n'
         creds = create_credentials(state / "credentials.json", conftest.PASSWORD)
         run = lambda *a, **k: subprocess.run([BIN, *a, "--config", str(config)], text=True, capture_output=True, **k)
         setup = lambda words: run("setup-mailbox", input=words, start_new_session=True)
@@ -111,6 +111,7 @@ def main():
         [raw] = [m for _, people, m in sink.received if "zhang@example.net" in people]
         received = email.message_from_bytes(raw[:-3].replace(b"\r\n..", b"\r\n."), policy=email.policy.default)
         assert received["Subject"] == reply["subject"] and received["In-Reply-To"] == "<1@example.com>"
+        assert received["From"].addresses[0].display_name == "张三, Example", received["From"]
         assert received["To"] == "zhang@example.net" and received["Cc"] == "li@example.net"
         assert received.get_content().rstrip("\n").replace("\r\n", "\n") == body
         imap.select('"Sent Messages"', readonly=True)

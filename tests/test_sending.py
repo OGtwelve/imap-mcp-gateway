@@ -3,9 +3,10 @@ import logging
 from types import SimpleNamespace
 
 import pytest
-from conftest import harness
+from conftest import CLIENT, harness
 
 from mail_mcp import mailbox
+from mail_mcp.auth import chatgpt_client
 from mail_mcp.config import Account, ConfigError, load
 from mail_mcp.engine import EngineError, FakeEngine
 from mail_mcp.sending import MailSender, NotSent, Outbox
@@ -100,7 +101,15 @@ def test_a_login_from_before_cannot_send(tmp_path):
     (tmp_path / "credentials.json").unlink()
     with harness(tmp_path, SENDING) as h:
         (tmp_path / "credentials.json").write_text(creds)
-        for token in (old["access_token"], h.refresh(old["refresh_token"]).json()["access_token"]):
+        renewed = h.refresh(old["refresh_token"]).json()
+        everything = "mail.read mail.draft mail.send"
+        more = {"grant_type": "refresh_token", "refresh_token": renewed["refresh_token"], "scope": everything}
+        assert h.exchange(None, **more).status_code == 400
+        client, refresh = chatgpt_client(CLIENT, everything.split()), h.provider.load_refresh_token
+        token = asyncio.run(refresh(client, renewed["refresh_token"]))
+        forced = asyncio.run(h.provider.exchange_refresh_token(client, token, everything.split()))
+        assert forced.scope == "mail.read mail.draft"
+        for token in (old["access_token"], renewed["access_token"], forced.access_token):
             assert not h.tool("list_accounts", {}, token)["isError"]
             result = h.tool("send_message", MESSAGE, token)
             assert result["isError"] and "revoke" in str(result)
@@ -230,7 +239,7 @@ HOST, ANYONE = 'smtp_host = "s.example"\n', 'send_to = ["*"]\n'
     HOST, ANYONE, HOST + "send_to = []", HOST + 'send_to = "*"', HOST + 'send_to = ["*.example.com"]',
     HOST + 'send_to = ["*@example.com"]', HOST + 'send_to = ["@example.com"]', HOST + 'send_to = ["com"]',
     HOST + 'send_to = [""]', HOST + ANYONE + "smtp_tls = false", HOST + ANYONE + "send_limit = 0",
-    HOST + ANYONE + "send_limit = true",
+    HOST + ANYONE + "send_limit = true", 'sender_name = "A\\nBcc: x@evil.example"',
 ])
 def test_unclear_sending_settings_are_rejected(tmp_path, lines):
     path = tmp_path / "c.toml"
