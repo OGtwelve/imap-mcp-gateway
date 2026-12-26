@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import logging
+import socket
 import ssl
 import subprocess
 import sys
@@ -216,6 +217,20 @@ def test_test_event_matches_the_published_format(e, callback):
     assert asyncio.run(send_test_events(e.store, callback)) == [("callback.example", "FAILED (unreachable)")]
 
 
+def test_the_log_shows_how_a_client_looked_for_events(e, caplog):
+    with caplog.at_level(logging.INFO, "mail_mcp.audit"):
+        initialize(e, e.token)
+        e.rpc("server/discover", {}, e.token)
+        subscribe(e, arguments={"folder": "Private"})
+    lines = [json.loads(r.message) for r in caplog.records if "mcp_events" in r.message]
+    assert [(r["method"], r.get("result")) for r in lines] == [
+        ("initialize", None),
+        ("server/discover", "passed on"),
+        ("events/subscribe", "error"),
+    ]
+    assert lines[0]["protocol"] == "2025-06-18" and lines[2]["host"] == "callback.example"
+
+
 # the real connection
 
 
@@ -261,9 +276,9 @@ def tls(tmp_path_factory):
     server.shutdown()
 
 
-def post(tls, url, allowed=lambda a: True, trust=None):
+def post(tls, url, allowed=lambda a: True, trust=None, addresses=("127.0.0.1",)):
     async def resolve(host):
-        return ["127.0.0.1"]
+        return list(addresses)
 
     return asyncio.run(Poster(resolve, allowed, trust or tls[1], tls[0])(url, b"{}", {}))
 
@@ -273,6 +288,13 @@ def test_the_checked_address_is_used_with_the_real_name(tls):
     assert tls[2][-1] == ("callback.example", "/a?b=1", b"{}")
     count = len(tls[2])
     assert post(tls, "https://callback.example/redirect")[0] == 302 and len(tls[2]) == count + 1
+
+
+@pytest.mark.parametrize("first", ["127.0.0.2", "::1"])
+def test_the_next_address_is_tried_when_one_does_not_connect(tls, first):
+    assert post(tls, "https://callback.example/", addresses=(first, "127.0.0.1")) == (200, b"ok")
+    with pytest.raises(DeliveryError, match="not_public"):
+        post(tls, "https://callback.example/", allowed=lambda a: a == "127.0.0.1", addresses=("127.0.0.1", first))
 
 
 def test_connection_failures_have_a_category(tls):
@@ -286,5 +308,9 @@ def test_connection_failures_have_a_category(tls):
     assert len(tls[2]) == count
     with pytest.raises(DeliveryError, match="unreachable"):
         post((1, tls[1]), "https://callback.example/")
+
+    async def broken(host):
+        raise socket.gaierror(-2, "Name or service not known")
+
     with pytest.raises(DeliveryError, match="dns_error"):
-        asyncio.run(Poster()("https://does-not-exist.invalid/", b"{}", {}))
+        asyncio.run(Poster(broken)("https://callback.example/", b"{}", {}))

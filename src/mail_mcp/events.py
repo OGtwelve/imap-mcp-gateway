@@ -41,7 +41,9 @@ MIN_TTL, DEFAULT_TTL, MAX_TTL = 600, DAY, 7 * DAY
 MAX_SUBSCRIPTIONS = 10
 ROTATION = 600  # seconds during which a replaced secret still signs
 MAX_BODY = 1024 * 1024
-TIMEOUT = 10
+TIMEOUT, CONNECT_TIMEOUT = 10, 4
+# What a client may call without events. Anything else is logged, to see how a client looks for events.
+USUAL = {"ping", "tools/list", "tools/call"}
 
 
 class RpcError(Exception):
@@ -132,19 +134,30 @@ class Poster:
                 addresses = await self._resolve(parts.hostname or "")
                 if not addresses or not all(self._allowed(a) for a in addresses):
                     raise DeliveryError("not_public")
-                target = httpx.URL(url).copy_with(host=addresses[0], port=self._port)
-                async with httpx.AsyncClient(verify=self._verify, trust_env=False, timeout=TIMEOUT) as client:
-                    extensions = {"sni_hostname": parts.hostname}
-                    headers = headers | {"Host": parts.netloc}
-                    async with client.stream(
-                        "POST", target, content=body, headers=headers, extensions=extensions
-                    ) as response:
+                timeout = httpx.Timeout(TIMEOUT, connect=CONNECT_TIMEOUT)
+                async with httpx.AsyncClient(verify=self._verify, trust_env=False, timeout=timeout) as client:
+                    for left, address in enumerate(addresses, 1 - len(addresses)):
+                        request = client.build_request(
+                            "POST",
+                            httpx.URL(url).copy_with(host=address, port=self._port),
+                            content=body,
+                            headers=headers | {"Host": parts.netloc},
+                            extensions={"sni_hostname": parts.hostname},
+                        )
+                        try:
+                            response = await client.send(request, stream=True)
+                        except (httpx.ConnectError, httpx.ConnectTimeout):
+                            if not left:
+                                raise
+                            continue  # nothing was sent yet, so the next address may try
                         answer = b""
                         async for chunk in response.aiter_bytes():
                             answer += chunk
                             if len(answer) > 65_536:
                                 break
+                        await response.aclose()
                         return response.status_code, answer
+                    raise DeliveryError("unreachable")
         except (TimeoutError, httpx.TimeoutException):
             raise DeliveryError("timeout") from None
         except httpx.HTTPError as e:
@@ -238,8 +251,12 @@ class EventsApi:
         except ValueError:
             call = None
         method = call.get("method") if isinstance(call, dict) else None
+        params = call.get("params") if isinstance(call, dict) else None
+        params = params if isinstance(params, dict) else {}
         if method == "initialize":
-            self._log(method, client=str((call.get("params") or {}).get("clientInfo", {}).get("name", ""))[:80])
+            self._log(method, protocol=str(params.get("protocolVersion"))[:20])
+        elif isinstance(method, str) and method not in {*USUAL, *self._methods} and "id" in call:
+            self._log(method[:80], result="passed on")
         if method not in self._methods or "id" not in call:
 
             async def replay() -> Message:
@@ -251,15 +268,12 @@ class EventsApi:
         if refused:
             return await refused(scope, receive, send)
         token = get_access_token()
-        params = call.get("params") or {}
         try:
             if token is None:
                 raise RpcError(FORBIDDEN, "login required")
-            if not isinstance(params, dict):
-                raise RpcError(INVALID_PARAMS, "params must be an object")
             answer = {"result": await self._methods[method](token.client_id, params)}
         except RpcError as e:
-            self._log(method, result="error", code=e.code, error=str(e), **e.data)
+            self._log(method, **({"result": "error", "code": e.code, "error": str(e), "host": _host(params)} | e.data))
             answer = {"error": {"code": e.code, "message": str(e)} | ({"data": e.data} if e.data else {})}
         await JSONResponse({"jsonrpc": "2.0", "id": call["id"]} | answer)(scope, receive, send)
 
@@ -361,6 +375,15 @@ class EventsApi:
         self._store.delete(subscription_id)
         self._log("events/unsubscribe", result="ok", id=subscription_id)
         return {}
+
+
+def _host(params: dict[str, Any]) -> str:
+    """The callback host of a request that may be malformed."""
+    delivery = params.get("delivery")
+    try:
+        return (urlsplit(str(delivery["url"])).hostname or "")[:200] if isinstance(delivery, dict) else ""
+    except (KeyError, ValueError):
+        return ""
 
 
 def _object(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:

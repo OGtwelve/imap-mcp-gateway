@@ -95,7 +95,8 @@ def main():
         state.mkdir(mode=0o700)
         config = Path(tmp) / "config.toml"
         config.write_text(
-            f'public_url = "{BASE}"\nstate_dir = "{state}"\nengine = "imap"\nport = {PORT}\n[accounts.main]\n'
+            f'public_url = "{BASE}"\nstate_dir = "{state}"\nengine = "imap"\nport = {PORT}\n'
+            "events = true\n[accounts.main]\n"
             f'address = "{USER}"\nimap_host = "127.0.0.1"\n'
             "imap_port = 31143\nimap_tls = false\n"
             # The same mailbox behind a server that ignores search words.
@@ -138,6 +139,8 @@ def main():
                 huge = call("search_messages", {"folder": "Huge"})["structuredContent"]
                 assert {m["subject"] for m in huge["emails"]} == {"recent 1", "recent 2"} and huge["only_since"], huge
                 assert call("search_messages", {"folder": "Missing"})["isError"]
+                [event] = h.rpc("events/list", {}, token).json()["result"]["events"]
+                assert event["name"] == "mail.received"
                 deaf = {"account": "deaf", "folder": "AI"}
                 for words in ({"subject": "季度报告"}, {"sender": "zhang", "subject": "初稿"}):
                     found = call("search_messages", deaf | words)["structuredContent"]
