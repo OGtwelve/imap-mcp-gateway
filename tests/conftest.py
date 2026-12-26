@@ -15,7 +15,12 @@ from mail_mcp.engine import FakeEngine
 from mail_mcp.server import build_app
 
 BASE = "https://mail.example.com"
+CLIENT = "https://chatgpt.com/oauth/abc_123-X/client.json"
 REDIRECT = "https://chatgpt.com/connector/oauth/abc_123-X"
+OTHER = {
+    "client_id": "https://chatgpt.com/oauth/other/client.json",
+    "redirect_uri": "https://chatgpt.com/connector/oauth/other",
+}
 PASSWORD = "correct horse battery"
 VERIFIER = "v" * 64
 CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).decode().rstrip("=")
@@ -33,7 +38,7 @@ class Harness:
     def authorize(self, **override):
         query = {
             "response_type": "code",
-            "client_id": self.creds["client_id"],
+            "client_id": CLIENT,
             "redirect_uri": REDIRECT,
             "code_challenge": CHALLENGE,
             "code_challenge_method": "S256",
@@ -60,8 +65,7 @@ class Harness:
             "code": code,
             "redirect_uri": REDIRECT,
             "code_verifier": VERIFIER,
-            "client_id": self.creds["client_id"],
-            "client_secret": self.creds["client_secret"],
+            "client_id": CLIENT,
         } | override
         return self.http.post("/token", data=form)
 

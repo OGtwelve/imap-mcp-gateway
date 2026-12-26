@@ -30,7 +30,8 @@ IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 
 ## 安全设计
 
 - **可选的文件夹限制。** 默认所有文件夹都可读。设置 `readable_folders` 可以只开放其中几个。名单在 root 才能改的文件里,ChatGPT 改不了。
-- **只认一个人。** 登录需要密码加动态码。只有一个 OAuth 客户端,不开放注册,只接受 ChatGPT 的回调地址。
+- **只认一个人。** 登录需要密码加动态码。
+- **只认一个连接。** 只有 ChatGPT 能申请访问,你第一次登录成功的那个 ChatGPT 连接会成为唯一被接受的连接,别人把自己的 ChatGPT 指向你的服务器会被拒绝。首次登录之前,不要在不是你自己发起的链接里登录。
 - **可偷的东西少。** OAuth 令牌只存哈希。邮箱密码存在你的服务器上,只有服务用户能读。请使用客户端专用密码,方便单独作废。
 - **日志不含内容。** 审计日志只记工具、文件夹、邮件编号和草稿收件人,不记主题、正文和搜索词。
 
@@ -41,7 +42,7 @@ IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 
 
 ## 安装
 
-需要:装有 nginx 的 Ubuntu 24.04、指向该服务器的域名,以及在浏览器打开 [chatgpt.com/plugins](https://chatgpt.com/plugins) 能看到 **Add custom MCP server** 的 ChatGPT 账号。OpenAI 帮助页只列了 Business 和 Enterprise,个人账号不一定有,请先确认再安装。
+需要:装有 nginx 的 Ubuntu 24.04、指向该服务器的域名,以及在浏览器打开 [chatgpt.com/plugins](https://chatgpt.com/plugins) 能看到 **Add custom MCP server** 的 ChatGPT 账号。OpenAI 帮助页只列了 Business 和 Enterprise。Plus 账号上也出现过,但不是人人都有,请先确认再安装。
 
 > 桌面应用的「设置 → MCP servers」(STDIO 或 Streamable HTTP)是另一个功能,只配置那台电脑上的本地任务,网页版 ChatGPT 读不到。
 
@@ -60,7 +61,7 @@ sudo -E bash install.sh install
 装好后先提供**假邮件**,方便你先测连接:
 
 1. 打开 [chatgpt.com/plugins](https://chatgpt.com/plugins),点 **+**,选 **Add custom MCP server**。
-2. Server URL 填 `https://<你的域名>/mcp`,认证选 **OAuth**,填入安装时打印的 client ID 和 secret。
+2. Server URL 填 `https://<你的域名>/mcp`,认证选 **OAuth**,其他不用填。
 3. 在弹出的页面登录,然后让 ChatGPT 列出收件箱里的邮件,应该看到两封测试邮件。
 
 然后切换到真实邮件:
@@ -69,7 +70,7 @@ sudo -E bash install.sh install
 sudo -E bash install.sh go-live
 ```
 
-它会先检查邮箱登录、文件夹和草稿箱,任何一项失败都继续提供假邮件。切换后请让 ChatGPT 再列一次邮件,如果失败,看 `sudo journalctl -u mail-mcp`。
+它会先检查邮箱登录、文件夹和草稿箱,任何一项失败都继续提供假邮件。切换后请让 ChatGPT 再列一次邮件,如果这一步或登录失败,`sudo journalctl -u mail-mcp` 里有原因。
 
 企业微信邮箱需要先由管理员在「协作 → 邮件 → 安全管理 → 客户端访问权限」放行 IMAP,再由成员在网页版「设置 → 收发信设置」开启;开了安全登录的,还要生成客户端专用密码。
 
@@ -78,7 +79,7 @@ sudo -E bash install.sh go-live
 | 目的 | 命令 |
 | --- | --- |
 | 检查邮箱登录、草稿箱和中文搜索 | `sudo mail-mcp-admin check` |
-| 让所有 ChatGPT 连接退出登录 | `sudo mail-mcp-admin revoke` |
+| 让 ChatGPT 退出登录,或重新添加后换成新连接 | `sudo mail-mcp-admin revoke` |
 | 限制可读文件夹 | 编辑 `/etc/mail-mcp/config.toml`,再 `sudo systemctl restart mail-mcp` |
 | 更换邮箱密码 | `sudo mail-mcp-admin setup-mailbox`,再 `sudo systemctl restart mail-mcp` |
 | 审计日志 | `sudo journalctl -u mail-mcp` |

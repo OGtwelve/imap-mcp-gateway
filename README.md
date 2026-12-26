@@ -39,8 +39,10 @@ draft permission only and no SMTP settings, so a bug in this layer still cannot 
 
 - **Optional folder limit.** By default every folder is readable. Set `readable_folders` to allow only some. The list
   lives in a root-owned file and cannot be changed through ChatGPT.
-- **One owner.** Login needs a password and an authenticator code. There is one OAuth client, open registration is
-  off, and only ChatGPT callback addresses are accepted.
+- **One owner.** Login needs a password and an authenticator code.
+- **One connection.** Only ChatGPT can ask for access, and the first ChatGPT connection you log in to becomes the only
+  one accepted. Anyone else who points their ChatGPT at your server is refused. Until that first login, do not log in
+  through a link you did not start yourself.
 - **Little to steal.** OAuth tokens are stored as hashes. The mail password is stored on your server, readable only
   by the service user. Use a client-specific password so you can revoke it separately.
 - **Quiet logs.** The audit log records tool, folder, message ID and draft recipients. It never records subjects,
@@ -57,7 +59,7 @@ What it does **not** protect against:
 
 You need Ubuntu 24.04 with nginx, a domain name pointing to the server, and a ChatGPT account that shows
 **Add custom MCP server** at [chatgpt.com/plugins](https://chatgpt.com/plugins) in a browser. OpenAI's help page lists
-this for Business and Enterprise; personal accounts vary, so check before you install.
+this for Business and Enterprise. It has also appeared on Plus, but not for everyone, so check before you install.
 
 > The desktop app's **Settings → MCP servers** (STDIO or Streamable HTTP) is a different feature. It configures local
 > tasks on that computer, and ChatGPT on the web does not read it.
@@ -78,8 +80,7 @@ mainland China, also set `PIP_INDEX=https://mirrors.cloud.tencent.com/pypi/simpl
 It starts with **invented mail**, so you can test the connection first:
 
 1. Open [chatgpt.com/plugins](https://chatgpt.com/plugins), select **+**, then **Add custom MCP server**.
-2. Server URL: `https://<your domain>/mcp`. Authentication: **OAuth**, with the client ID and secret the installer
-   printed.
+2. Server URL: `https://<your domain>/mcp`. Authentication: **OAuth**. There is nothing else to fill in.
 3. Log in on the page that opens. Ask ChatGPT to list the messages in the inbox. You should see two test messages.
 
 Then switch to real mail:
@@ -89,14 +90,14 @@ sudo -E bash install.sh go-live
 ```
 
 This checks the mail login, the folders and the drafts folder first, and keeps the invented mail if anything fails.
-Afterwards, ask ChatGPT to list the inbox again. If that fails, see `sudo journalctl -u mail-mcp`.
+Afterwards, ask ChatGPT to list the inbox again. If that or the login fails, `sudo journalctl -u mail-mcp` shows why.
 
 ## Operate
 
 | Task | Command |
 | --- | --- |
 | Check mail login, drafts folder and Chinese search | `sudo mail-mcp-admin check` |
-| Log out every ChatGPT connection | `sudo mail-mcp-admin revoke` |
+| Log out ChatGPT, or replace the connection after adding it again | `sudo mail-mcp-admin revoke` |
 | Limit readable folders | Edit `/etc/mail-mcp/config.toml`, then `sudo systemctl restart mail-mcp` |
 | Change the mail password | `sudo mail-mcp-admin setup-mailbox`, then `sudo systemctl restart mail-mcp` |
 | Audit log | `sudo journalctl -u mail-mcp` |

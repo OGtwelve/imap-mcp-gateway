@@ -5,7 +5,7 @@ import json
 import logging
 import time
 from typing import Annotated, Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
@@ -15,9 +15,11 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import AwareDatetime, Field
 from starlette.applications import Starlette
+from starlette.datastructures import Headers
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .auth import SCOPES, LoginRefused, OwnerProvider
 from .config import Account, Config
@@ -174,7 +176,7 @@ def build_app(config: Config, engine: Engine, provider: OwnerProvider) -> Starle
                 return _page(request, config, request_id if e.status == 401 else None, str(e), e.status)
             audit.info(json.dumps({"event": "login_ok"}))
             return RedirectResponse(url, 303, {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
-        if provider.pending(request_id) is None:
+        if not provider.pending(request_id):
             return _page(request, config, None, "expired", 400)
         return _page(request, config, request_id, None, 200)
 
@@ -187,7 +189,8 @@ def build_app(config: Config, engine: Engine, provider: OwnerProvider) -> Starle
                 "token_endpoint": f"{base}/token",
                 "response_types_supported": ["code"],
                 "grant_types_supported": ["authorization_code", "refresh_token"],
-                "token_endpoint_auth_methods_supported": ["client_secret_post"],
+                "client_id_metadata_document_supported": True,
+                "token_endpoint_auth_methods_supported": ["none"],
                 "code_challenge_methods_supported": ["S256"],
                 "scopes_supported": SCOPES,
             }
@@ -197,10 +200,41 @@ def build_app(config: Config, engine: Engine, provider: OwnerProvider) -> Starle
     # Must equal the authorization_servers entry the SDK publishes, character for character.
     issuer = str(mcp.settings.auth.issuer_url) if mcp.settings.auth else config.public_url
     well_known = "/.well-known/oauth-authorization-server"
-    # The SDK's version also offers client_secret_basic, which the single client does not use.
+    # The SDK's version offers client secrets, which this server does not use.
     app.router.routes = [r for r in app.router.routes if getattr(r, "path", None) != well_known]
     app.router.routes += [Route(well_known, metadata), Route("/login", login, methods=["GET", "POST"])]
+    app.add_middleware(RefusalLog)
     return app
+
+
+class RefusalLog:
+    """Log why an OAuth request was refused, so that a failed connection can be diagnosed from the server."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["path"] not in {"/authorize", "/token", "/register"}:
+            return await self.app(scope, receive, send)
+        status, location, body = 0, "", b""
+
+        async def watch(message: Message) -> None:
+            nonlocal status, location, body
+            if message["type"] == "http.response.start":
+                status, location = message["status"], Headers(raw=message["headers"]).get("location", "")
+            elif status >= 400:
+                body += message.get("body", b"")
+            await send(message)
+
+        await self.app(scope, receive, watch)
+        # Only the error fields are logged: a successful response carries codes and tokens.
+        try:
+            reason = json.loads(body) if body else {k: v[0] for k, v in parse_qs(urlparse(location).query).items()}
+        except ValueError:
+            reason = {}
+        if status >= 400 or "error" in reason:
+            detail = {k: str(reason[k])[:300] for k in ("error", "error_description") if k in reason}
+            audit.info(json.dumps({"event": "oauth_refused", "path": scope["path"], "status": status} | detail))
 
 
 _TEXT = {

@@ -33,10 +33,8 @@ def main() -> None:
             data = create_credentials(path, password)
         except ValueError as e:
             sys.exit(str(e))
-        print("\nShown once. Do not paste these into any chat.\n")
+        print("\nShown once. Do not paste it into any chat.\n")
         print(f"Authenticator app key (time-based, 6 digits): {data['totp_secret']}")
-        print(f"ChatGPT OAuth client ID:     {data['client_id']}")
-        print(f"ChatGPT OAuth client secret: {data['client_secret']}")
         return
 
     if args.command == "setup-mailbox":
@@ -47,7 +45,7 @@ def main() -> None:
     provider = OwnerProvider(config.state_dir, config.resource, f"{config.public_url}/login")
     if args.command == "revoke":
         provider.revoke_all()
-        print("All logins revoked. ChatGPT must connect again.")
+        print("All logins revoked. The next ChatGPT connection you log in to becomes the only one accepted.")
         return
 
     logging.basicConfig(level=logging.INFO, format="%(name)s %(message)s", stream=sys.stdout)

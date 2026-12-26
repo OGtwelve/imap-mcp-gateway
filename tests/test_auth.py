@@ -1,7 +1,8 @@
+import json
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from conftest import BASE, PASSWORD, REDIRECT
+from conftest import BASE, OTHER, PASSWORD, REDIRECT
 
 from mail_mcp.auth import REFRESH_GRACE, create_credentials, totp
 
@@ -16,7 +17,11 @@ def test_metadata_is_consistent(h):
     assert resource["resource"] == f"{BASE}/mcp"
     assert resource["authorization_servers"] == [server["issuer"]]
     assert server["code_challenge_methods_supported"] == ["S256"]
+    assert server["client_id_metadata_document_supported"] is True
+    assert server["token_endpoint_auth_methods_supported"] == ["none"]
+    # Advertising these would make ChatGPT register, or use an ID that all connections share.
     assert "registration_endpoint" not in server
+    assert "authorization_response_iss_parameter_supported" not in server
 
 
 def test_mcp_requires_a_token_and_points_to_metadata(h):
@@ -45,8 +50,9 @@ def test_full_flow(h):
         "https://chatgpt.com/other",
         "https://chatgpt.com/connector/oauth/a/../../x",
         "http://chatgpt.com/connector/oauth/a",
-        "https://chatgpt.com/connector/oauth/a?next=https://evil.example",
-        None,
+        "https://chatgpt.com/connector/oauth/abc_123-X?next=https://evil.example",
+        "https://chatgpt.com/connector/oauth/other",
+        "https://chatgpt.com/connector_platform_oauth_redirect",
     ],
 )
 def test_foreign_callbacks_are_refused_without_redirect(h, uri):
@@ -59,11 +65,85 @@ def test_wrong_resource_is_refused(h, resource):
     assert "error=invalid_request" in h.authorize(resource=resource).headers["location"]
 
 
-def test_unknown_client_and_bad_secret_and_bad_verifier(h):
-    assert h.authorize(client_id="someone").status_code == 400
+@pytest.mark.parametrize(
+    "client_id",
+    [
+        "someone",
+        "https://evil.example/oauth/abc_123-X/client.json",
+        "https://chatgpt.com.evil.example/oauth/abc_123-X/client.json",
+        "https://chatgpt.com/oauth/a/../b/client.json",
+        "https://chatgpt.com/oauth/abc_123-X/client.json?x=1",
+        "https://chatgpt.com/oauth/abc_123-X/client.json\n",
+        "https://chatgpt.com/oauth/client.json",
+    ],
+)
+def test_only_a_chatgpt_connection_is_a_client(h, client_id):
+    response = h.authorize(client_id=client_id)
+    assert response.status_code == 400 and "location" not in response.headers
+
+
+def test_bad_verifier(h):
     code = parse_qs(urlparse(h.login().headers["location"]).query)["code"][0]
-    assert h.exchange(code, client_secret="wrong").status_code == 401
     assert h.exchange(code, code_verifier="x" * 64).status_code == 400
+    assert h.exchange(code, code_verifier=None).status_code == 400
+
+
+def test_first_login_pairs_one_connection(h):
+    early = h.login_path(**OTHER)
+    assert h.http.get(early).status_code == 200, "opening a link does not pair"
+    h.login(h.login_path(), password="wrong")
+    assert h.authorize(**OTHER).status_code == 302, "a failed login does not pair"
+    tokens = h.tokens()
+    refused = h.authorize(**OTHER)
+    assert refused.status_code == 400 and "location" not in refused.headers
+    assert h.http.get(early).status_code == 400, "links opened before pairing stop working"
+    assert h.login(early).status_code == 400
+    assert h.refresh(tokens["refresh_token"]).status_code == 200
+    assert h.login().status_code == 303, "the paired connection can log in again"
+
+
+def test_strangers_cannot_lock_out_the_owner_after_pairing(h):
+    early = h.login_path(**OTHER)
+    h.tokens()
+    for _ in range(10):
+        assert h.login(early, password="wrong").status_code == 400
+    assert h.login().status_code == 303
+
+
+def test_revoke_allows_a_new_connection(h):
+    h.tokens()
+    h.provider.revoke_all()
+    assert h.login(h.login_path(**OTHER)).headers["location"].startswith(OTHER["redirect_uri"] + "?")
+    assert h.authorize().status_code == 400
+
+
+def test_codes_and_tokens_belong_to_one_client(h, monkeypatch):
+    code = parse_qs(urlparse(h.login().headers["location"]).query)["code"][0]
+    monkeypatch.setattr(h.provider, "_accepts", lambda client_id: True)  # test the binding without the pairing
+    assert h.exchange(code, client_id=OTHER["client_id"]).status_code == 400
+    tokens = h.exchange(code).json()
+    stolen = h.exchange(None, grant_type="refresh_token", refresh_token=tokens["refresh_token"], **OTHER)
+    assert stolen.status_code == 400
+    assert h.refresh(tokens["refresh_token"]).status_code == 200
+
+
+def test_refusals_are_logged_without_secrets(h, caplog):
+    caplog.set_level("INFO", logger="mail_mcp.audit")
+    h.authorize(client_id="https://chatgpt.com/oauth/client.json", state="secret-state")
+    h.authorize(resource="https://other.example/mcp", state="secret-state")
+    h.exchange("secret-code", client_id=None)
+    h.exchange("secret-code")
+    h.http.post("/register", json={"redirect_uris": [REDIRECT]})
+    events = [json.loads(r.message) for r in caplog.records]
+    assert [(e["path"], e["status"]) for e in events] == [
+        ("/authorize", 400), ("/authorize", 302), ("/token", 401), ("/token", 400), ("/register", 404),
+    ]
+    assert "https://chatgpt.com/oauth/client.json" in events[0]["error_description"]
+    caplog.clear()
+    tokens = h.tokens()
+    h.refresh(tokens["refresh_token"])
+    logged = " ".join(r.message for r in caplog.records)
+    assert "oauth_refused" not in logged and "secret" not in str(events)
 
 
 def test_registration_is_closed(h):

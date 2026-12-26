@@ -87,7 +87,7 @@ install_all() {
   if [[ ! -f /var/lib/mail-mcp/credentials.json ]]; then
     say "Your login for the authorization page"
     as_app init
-    echo; read -rp "Press Enter once you have saved all three values. " _ || true
+    echo; read -rp "Press Enter once the key is in your authenticator app. " _ || true
   fi
 
   say "Service"
