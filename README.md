@@ -20,8 +20,8 @@ IMAP is handled by [mcp-email-server](https://github.com/Wh1isper/mcp-email-serv
 needed to put it on the public internet for one person.
 
 > **Status: early.** Automated tests cover the login flow, the access rules, the installer and a real IMAP server
-> (Dovecot). It works with ChatGPT on a Plus account. Login and listing are confirmed with Tencent Exmail; other
-> commercial providers are untested. The login page and token storage are this project's own code, built on the MCP
+> (Dovecot). It works with ChatGPT on a Plus account. Login, listing and subject search are confirmed with
+> Tencent Exmail; other commercial providers are untested. The login page and token storage are this project's own code, built on the MCP
 > SDK, and have had no independent audit.
 
 ## What ChatGPT can do
@@ -105,9 +105,25 @@ Afterwards, ask ChatGPT to list the inbox again. If that or the login fails, `su
 | Audit log | `sudo journalctl -u mail-mcp` |
 | Remove | `sudo bash install.sh uninstall` |
 
+## Trial: notifications for new mail
+
+ChatGPT can subscribe to a server through [MCP Events](https://developers.openai.com/plugins/build/mcp-events). The
+subscription part works here; watching the mailbox is not built yet. The trial shows whether your account may
+subscribe and whether your server can reach ChatGPT's callback address. It sends only an invented message.
+
+1. Add `events = true` to `/etc/mail-mcp/config.toml`, above `[accounts.main]`, and run
+   `sudo systemctl restart mail-mcp`.
+2. Open the connection at [chatgpt.com/plugins](https://chatgpt.com/plugins) and select **Refresh**. The event
+   `mail.received` should appear next to the tools.
+3. Ask your dot to subscribe to `mail.received` and to tell you when it fires.
+4. Run `sudo mail-mcp-admin test-event`. Your dot should react to a test message.
+
+If a step fails, `sudo journalctl -u mail-mcp | grep mcp_events` shows how far it got. While a subscription exists, its
+callback address and signing key are stored on your server. `sudo mail-mcp-admin revoke` deletes them.
+
 ## Limits
 
-- New mail does not notify ChatGPT. Ask your dot to check on a schedule.
+- New mail does not notify ChatGPT yet. Ask your dot to check on a schedule, or help test the trial below.
 - Outlook.com and Microsoft 365 do not work, because they no longer accept passwords over IMAP.
 - In folders with more than 10,000 messages, a plain listing covers recent mail only. Ask for a period to go further
   back.

@@ -8,6 +8,7 @@ from typing import Annotated, Any
 from urllib.parse import parse_qs, urlparse
 
 from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.middleware.bearer_auth import RequireAuthMiddleware
 from mcp.server.auth.routes import create_protected_resource_routes
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
 from mcp.server.fastmcp import FastMCP
@@ -25,6 +26,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .auth import SCOPES, LoginRefused, OwnerProvider
 from .config import Account, Config
 from .engine import Engine, EngineError
+from .events import EventsApi, Post, Poster, Store
 from .search import MailSearch
 
 audit = logging.getLogger("mail_mcp.audit")
@@ -48,8 +50,13 @@ Needle = Annotated[str | None, Field(max_length=500)]
 Address = Annotated[str, Field(max_length=1024)]
 
 
-def build_app(config: Config, engine: Engine, provider: OwnerProvider) -> Starlette:
+def build_app(config: Config, engine: Engine, provider: OwnerProvider, post: Post | None = None) -> Starlette:
     host = urlparse(config.public_url).netloc
+    security = TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[host],
+        allowed_origins=[config.public_url, "https://chatgpt.com"],
+    )
     mcp = FastMCP(
         "mail",
         instructions=INSTRUCTIONS,
@@ -63,11 +70,7 @@ def build_app(config: Config, engine: Engine, provider: OwnerProvider) -> Starle
         ),
         stateless_http=True,
         json_response=True,
-        transport_security=TransportSecuritySettings(
-            enable_dns_rebinding_protection=True,
-            allowed_hosts=[host],
-            allowed_origins=[config.public_url, "https://chatgpt.com"],
-        ),
+        transport_security=security,
     )
 
     def account_for(name: str) -> Account:
@@ -227,8 +230,22 @@ def build_app(config: Config, engine: Engine, provider: OwnerProvider) -> Starle
     paths = {r.path for r in replaced}
     app.router.routes = [r for r in app.router.routes if getattr(r, "path", None) not in paths]
     app.router.routes += [*replaced, Route("/login", login, methods=["GET", "POST"])]
+    if config.events:
+        _add_events(mcp, app, config, security, post or Poster())
     app.add_middleware(RefusalLog)
     return app
+
+
+def _add_events(mcp: FastMCP, app: Starlette, config: Config, security: TransportSecuritySettings, post: Post) -> None:
+    """Announce and answer MCP Events, which the SDK does not know yet."""
+    server = mcp._mcp_server
+    capabilities = server.get_capabilities
+    server.get_capabilities = lambda *args: capabilities(*args).model_copy(update={"events": {}})
+    [route] = [r for r in app.router.routes if isinstance(r, Route) and r.path == urlparse(config.resource).path]
+    guard = route.endpoint
+    if not isinstance(guard, RequireAuthMiddleware):
+        raise TypeError("the MCP endpoint is not behind the login check")
+    guard.app = EventsApi(guard.app, config, Store(config.state_dir), security, post)
 
 
 class RefusalLog:

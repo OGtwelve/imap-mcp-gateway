@@ -1,4 +1,5 @@
 import argparse
+import asyncio
 import getpass
 import logging
 import os
@@ -9,13 +10,14 @@ import uvicorn
 from .auth import OwnerProvider, create_credentials
 from .config import load
 from .engine import FakeEngine, ImapEngine
+from .events import Poster, Store, send_test_events
 from .mailbox import check, setup_mailbox
 from .server import build_app
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="mail-mcp")
-    parser.add_argument("command", choices=["init", "setup-mailbox", "check", "serve", "revoke"])
+    parser.add_argument("command", choices=["init", "setup-mailbox", "check", "serve", "revoke", "test-event"])
     parser.add_argument("--config", default="/etc/mail-mcp/config.toml")
     args = parser.parse_args()
     os.umask(0o077)
@@ -42,9 +44,18 @@ def main() -> None:
     if args.command == "check":
         return check(config)
 
+    if args.command == "test-event":
+        results = asyncio.run(send_test_events(Store(config.state_dir), Poster()))
+        for host, outcome in results:
+            print(f"{host}: {outcome}")
+        if not results:
+            print("Nothing to notify: ChatGPT has not subscribed yet.")
+        sys.exit(0 if results and all(o.startswith("accepted") for _, o in results) else 1)
+
     provider = OwnerProvider(config.state_dir, config.resource, f"{config.public_url}/login")
     if args.command == "revoke":
         provider.revoke_all()
+        Store(config.state_dir).clear()
         print("All logins revoked. The next ChatGPT connection you log in to becomes the only one accepted.")
         return
 

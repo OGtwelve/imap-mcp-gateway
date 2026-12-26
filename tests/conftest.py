@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
@@ -96,9 +97,14 @@ class Harness:
 
 @pytest.fixture
 def h(tmp_path, request):
-    folders = getattr(request, "param", 'readable_folders = ["INBOX"]')
+    with harness(tmp_path, getattr(request, "param", 'readable_folders = ["INBOX"]')) as made:
+        yield made
+
+
+@contextmanager
+def harness(tmp_path, folders='readable_folders = ["INBOX"]', settings="", post=None):
     (tmp_path / "config.toml").write_text(
-        f'public_url = "{BASE}"\nstate_dir = "{tmp_path}"\nengine = "fake"\n'
+        f'public_url = "{BASE}"\nstate_dir = "{tmp_path}"\nengine = "fake"\n{settings}\n'
         '[accounts.main]\naddress = "owner@example.com"\n'
         f'{folders}\n'
     )
@@ -107,7 +113,7 @@ def h(tmp_path, request):
     clock = SimpleNamespace(now=time.time())
     provider = OwnerProvider(tmp_path, config.resource, f"{BASE}/login", lambda: clock.now)
     engine = FakeEngine()
-    with TestClient(build_app(config, engine, provider), base_url=BASE, follow_redirects=False) as http:
+    with TestClient(build_app(config, engine, provider, post), base_url=BASE, follow_redirects=False) as http:
         yield Harness(http, engine, provider, creds, clock)
 
 

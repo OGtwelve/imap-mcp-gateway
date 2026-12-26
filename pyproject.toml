@@ -1,6 +1,6 @@
 [project]
 name = "imap-mcp-gateway"
-version = "0.4.0"
+version = "0.5.0"
 description = "Self-hosted gateway that lets ChatGPT and dots read chosen IMAP folders and save drafts"
 readme = "README.md"
 license = "MIT"
@@ -8,11 +8,12 @@ requires-python = ">=3.12"
 dependencies = [
   "mcp-email-server==1.22.1",
   "mcp==1.30.0",
+  "httpx>=0.27",
   "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27"]
+dev = ["pytest>=8", "standardwebhooks>=1", "cryptography"]
 
 [project.scripts]
 mail-mcp = "mail_mcp.cli:main"

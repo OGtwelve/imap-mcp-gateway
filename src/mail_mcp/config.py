@@ -33,6 +33,7 @@ class Config:
     host: str
     port: int
     accounts: dict[str, Account]
+    events: bool = False
 
     @property
     def engine_home(self) -> Path:
@@ -75,4 +76,7 @@ def load(path: str | Path) -> Config:
     encoding = raw.get("search_encoding", "auto")
     if encoding not in {"auto", "quoted", "literal"}:
         raise ConfigError('search_encoding must be "auto", "quoted" or "literal"')
-    return Config(url, Path(raw["state_dir"]), engine, encoding, host, int(raw.get("port", 18890)), accounts)
+    events = raw.get("events", False)
+    if not isinstance(events, bool):
+        raise ConfigError("events must be true or false")
+    return Config(url, Path(raw["state_dir"]), engine, encoding, host, int(raw.get("port", 18890)), accounts, events)

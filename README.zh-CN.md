@@ -14,7 +14,7 @@ ChatGPT ──HTTPS + OAuth──> nginx ──> mail-mcp ──> mcp-email-serv
 
 IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 处理。本项目补上的是:把它安全地放到公网上,只给你一个人用。
 
-> **状态:早期。** 自动测试覆盖了登录流程、访问规则、安装脚本和真实的 IMAP 服务器(Dovecot)。已在 ChatGPT Plus 账号上连通。腾讯企业邮已确认能登录和列出邮件,其他商业邮箱还没测过。登录页和令牌存储是本项目基于 MCP SDK 自己写的,没有经过独立审计。
+> **状态:早期。** 自动测试覆盖了登录流程、访问规则、安装脚本和真实的 IMAP 服务器(Dovecot)。已在 ChatGPT Plus 账号上连通。腾讯企业邮已确认能登录、列出邮件和按主题搜索,其他商业邮箱还没测过。登录页和令牌存储是本项目基于 MCP SDK 自己写的,没有经过独立审计。
 
 ## ChatGPT 能做什么
 
@@ -85,9 +85,20 @@ sudo -E bash install.sh go-live
 | 审计日志 | `sudo journalctl -u mail-mcp` |
 | 卸载 | `sudo bash install.sh uninstall` |
 
+## 试验:新邮件通知
+
+ChatGPT 可以通过 [MCP Events](https://developers.openai.com/plugins/build/mcp-events) 订阅服务器的事件。本项目已实现订阅部分,盯邮箱的部分还没做。这个试验用来确认两件事:你的账号能不能订阅,以及你的服务器能不能连上 ChatGPT 的回调地址。它只会发送一封假邮件的信息。
+
+1. 在 `/etc/mail-mcp/config.toml` 里、`[accounts.main]` 上方加一行 `events = true`,再运行 `sudo systemctl restart mail-mcp`。
+2. 在 [chatgpt.com/plugins](https://chatgpt.com/plugins) 打开这个连接,点 **Refresh**,工具旁边应该出现事件 `mail.received`。
+3. 让 dot 订阅 `mail.received`,并在触发时告诉你。
+4. 运行 `sudo mail-mcp-admin test-event`,dot 应该会对测试邮件作出反应。
+
+哪一步不通,可以用 `sudo journalctl -u mail-mcp | grep mcp_events` 看走到了哪里。订阅存在期间,回调地址和签名密钥会存在你的服务器上,`sudo mail-mcp-admin revoke` 会删掉它们。
+
 ## 限制
 
-- 新邮件不会主动通知 ChatGPT,可以让 dot 定时查看。
+- 新邮件暂时不会主动通知 ChatGPT,可以让 dot 定时查看,或帮忙测试上面的试验功能。
 - 不支持 Outlook.com 和 Microsoft 365,它们的 IMAP 已不接受密码登录。
 - 超过 1 万封的文件夹,直接列邮件只看最近的;要看更早的,请指定时间范围。
 - 有些邮件服务器(包括腾讯企业邮)会忽略搜索词,把所有邮件都返回。网关会识别这种情况,改为自己从新到旧比对主题和发件人。每次调用最多约 30 秒,能查几百封,并告诉 ChatGPT 查到了哪天、怎么继续;指定时间范围会快很多。在这类服务器上搜正文会直接拒绝,因为结果不可信。
