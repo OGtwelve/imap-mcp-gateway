@@ -40,9 +40,9 @@ As of December 2026. The project is young.
 | | State |
 | --- | --- |
 | 📥 List, read and search mail | ✅ In use with Tencent Exmail and ChatGPT Plus |
-| 📝 Save drafts | 🧪 Works in tests. Not yet confirmed from ChatGPT on a real mailbox |
+| 📝 Save drafts | ✅ Works with Tencent Exmail and ChatGPT Plus |
 | 📤 [Send mail](docs/sending.md) | ✅ In use with Tencent Exmail and ChatGPT Plus |
-| 📎 [Attach files](docs/sending.md#attachments) | 🧪 Text and CSV work in tests. PDF, Office files and images are new and not yet confirmed |
+| 📎 [Attach files](docs/sending.md#attachments) | ✅ Works with Tencent Exmail and ChatGPT Plus. For PDF, Office files and images, your server must be able to reach OpenAI's file hosts |
 | ⏰ [Hourly check for new mail](docs/new-mail.md) | ✅ In use with a dot |
 | ⚡ [Instant notifications](docs/new-mail.md#what-does-not-work-yet-instant-notifications) | ❌ Not yet |
 

@@ -40,9 +40,9 @@
 | | 状态 |
 | --- | --- |
 | 📥 列出、读取、搜索邮件 | ✅ 已在腾讯企业邮和 ChatGPT Plus 上使用 |
-| 📝 保存草稿 | 🧪 测试通过，还没在真实邮箱上从 ChatGPT 确认过 |
+| 📝 保存草稿 | ✅ 已在腾讯企业邮和 ChatGPT Plus 上测试过 |
 | 📤 [发送邮件](docs/sending.zh-CN.md) | ✅ 已在腾讯企业邮和 ChatGPT Plus 上使用 |
-| 📎 [附件](docs/sending.zh-CN.md#附件) | 🧪 文本和 CSV 测试通过；PDF、Office 文件和图片刚做好，还没确认过 |
+| 📎 [附件](docs/sending.zh-CN.md#附件) | ✅ 已在腾讯企业邮和 ChatGPT Plus 上测试过；PDF、Office 文件和图片需要服务器能连上 OpenAI 的文件地址 |
 | ⏰ [每小时检查新邮件](docs/new-mail.zh-CN.md) | ✅ 已在 dot 上使用 |
 | ⚡ [实时通知](docs/new-mail.zh-CN.md#还不能用的实时通知) | ❌ 还不行 |
 
