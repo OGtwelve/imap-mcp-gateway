@@ -2,14 +2,14 @@
 
 [English](README.md)
 
-让 ChatGPT(包括 [dots](https://learn.chatgpt.com/docs/dots))使用任意 IMAP 邮箱,同时由你自己的服务器决定它能看到哪些文件夹。
+让 ChatGPT(包括 [dots](https://learn.chatgpt.com/docs/dots))通过你自己的服务器使用任意 IMAP 邮箱,但不给它发送或删除邮件的能力。
 
 适合没有 ChatGPT 官方插件的邮箱,例如企业微信邮箱(腾讯企业邮)、QQ 邮箱、网易 163 或自建邮箱。
 
 ```
 ChatGPT ──HTTPS + OAuth──> nginx ──> mail-mcp ──> mcp-email-server ──IMAP──> 你的邮箱
                                        │
-                    文件夹白名单 · 4 个工具 · 登录页 · 审计日志
+                    4 个工具 · 登录页 · 可选的文件夹限制 · 审计日志
 ```
 
 IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 处理。本项目补上的是:把它安全地放到公网上,只给你一个人用。
@@ -21,7 +21,7 @@ IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 
 | 工具 | 作用 |
 | --- | --- |
 | `list_accounts` | 列出邮箱和可读的文件夹 |
-| `search_messages` | 搜索一个允许的文件夹 |
+| `search_messages` | 搜索一个文件夹,默认是收件箱 |
 | `read_message` | 读一封信,不会标为已读 |
 | `save_draft` | 保存草稿,由你自己检查并发送 |
 
@@ -29,7 +29,7 @@ IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 
 
 ## 安全设计
 
-- **文件夹白名单。** 默认只能读名为 `AI` 的文件夹,放什么进去由你决定,手动移或用收信规则都行。名单在 root 才能改的文件里,ChatGPT 改不了。
+- **可选的文件夹限制。** 默认所有文件夹都可读。设置 `readable_folders` 可以只开放其中几个。名单在 root 才能改的文件里,ChatGPT 改不了。
 - **只认一个人。** 登录需要密码加动态码。只有一个 OAuth 客户端,不开放注册,只接受 ChatGPT 的回调地址。
 - **可偷的东西少。** OAuth 令牌只存哈希。邮箱密码存在你的服务器上,只有服务用户能读。请使用客户端专用密码,方便单独作废。
 - **日志不含内容。** 审计日志只记工具、文件夹、邮件编号和草稿收件人,不记主题、正文和搜索词。
@@ -37,11 +37,13 @@ IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 
 它**防不住**的:
 
 - **ChatGPT 读到的内容都会发给 OpenAI。** 个人套餐请先检查 "Improve the model for everyone" 开关。
-- **提示词注入。** 邮件里可能藏着写给模型的指令。本项目只能限制它在**这里**能做什么,管不了 ChatGPT 的其他工具。请只把合适的邮件放进允许的文件夹。
+- **提示词注入。** 邮件里可能藏着写给模型的指令。本项目只能限制它在**这里**能做什么,管不了 ChatGPT 的其他工具。如果收件箱会收到登录验证码或重置密码的邮件,建议限制文件夹。
 
 ## 安装
 
-需要:装有 nginx 的 Ubuntu 24.04、指向该服务器的域名,以及在 Plugins 里能看到 **Add custom MCP server** 的 ChatGPT 账号。
+需要:装有 nginx 的 Ubuntu 24.04、指向该服务器的域名,以及在浏览器打开 [chatgpt.com/plugins](https://chatgpt.com/plugins) 能看到 **Add custom MCP server** 的 ChatGPT 账号。OpenAI 帮助页只列了 Business 和 Enterprise,个人账号不一定有,请先确认再安装。
+
+> 桌面应用的「设置 → MCP servers」(STDIO 或 Streamable HTTP)是另一个功能,只配置那台电脑上的本地任务,网页版 ChatGPT 读不到。
 
 ```bash
 curl -fLO https://github.com/OGtwelve/imap-mcp-gateway/releases/latest/download/mail-mcp.tar.gz
@@ -59,9 +61,9 @@ sudo -E bash install.sh install
 
 1. 打开 [chatgpt.com/plugins](https://chatgpt.com/plugins),点 **+**,选 **Add custom MCP server**。
 2. Server URL 填 `https://<你的域名>/mcp`,认证选 **OAuth**,填入安装时打印的 client ID 和 secret。
-3. 在弹出的页面登录,然后让 ChatGPT 列出 `AI` 文件夹里的邮件,应该看到两封测试邮件。
+3. 在弹出的页面登录,然后让 ChatGPT 列出收件箱里的邮件,应该看到两封测试邮件。
 
-然后在邮箱里新建 `AI` 文件夹,切换到真实邮件:
+然后切换到真实邮件:
 
 ```bash
 sudo -E bash install.sh go-live
@@ -77,7 +79,7 @@ sudo -E bash install.sh go-live
 | --- | --- |
 | 检查邮箱登录、草稿箱和中文搜索 | `sudo mail-mcp-admin check` |
 | 让所有 ChatGPT 连接退出登录 | `sudo mail-mcp-admin revoke` |
-| 修改可读文件夹 | 编辑 `/etc/mail-mcp/config.toml`,再 `sudo systemctl restart mail-mcp` |
+| 限制可读文件夹 | 编辑 `/etc/mail-mcp/config.toml`,再 `sudo systemctl restart mail-mcp` |
 | 更换邮箱密码 | `sudo mail-mcp-admin setup-mailbox`,再 `sudo systemctl restart mail-mcp` |
 | 审计日志 | `sudo journalctl -u mail-mcp` |
 | 卸载 | `sudo bash install.sh uninstall` |

@@ -68,7 +68,7 @@ def main():
         config = Path(tmp) / "config.toml"
         config.write_text(
             f'public_url = "{BASE}"\nstate_dir = "{state}"\nengine = "imap"\nport = {PORT}\n[accounts.main]\n'
-            f'address = "{USER}"\nreadable_folders = ["AI"]\nimap_host = "127.0.0.1"\n'
+            f'address = "{USER}"\nimap_host = "127.0.0.1"\n'
             "imap_port = 31143\nimap_tls = false\n"
         )
         creds = create_credentials(state / "credentials.json", conftest.PASSWORD)
@@ -91,6 +91,8 @@ def main():
                 h = conftest.Harness(http, None, None, creds, SimpleNamespace(now=time.time() - 30))
                 token = h.tokens()["access_token"]
                 call = lambda name, args: timed(name, lambda: h.tool(name, {"account": "main"} | args, token))
+                accounts = timed("list_accounts", lambda: h.tool("list_accounts", {}, token))["structuredContent"]
+                assert {"INBOX", "AI", "Drafts"} <= set(accounts["accounts"][0]["readable_folders"]), accounts
                 listed = call("search_messages", {"folder": "AI"})["structuredContent"]
                 assert listed["total"] == 2, listed
                 hit = call("search_messages", {"folder": "AI", "subject": "季度报告"})["structuredContent"]["emails"]
@@ -100,7 +102,9 @@ def main():
                 assert "TRUNCATED" in body
                 more = {"folder": "AI", "email_id": hit[0]["email_id"], "body_offset": 20_000}
                 assert "长" in call("read_message", more)["structuredContent"]["message"]["body"]
-                assert call("search_messages", {"folder": "INBOX"})["isError"]
+                inbox = call("search_messages", {})["structuredContent"]
+                assert [m["subject"] for m in inbox["emails"]] == ["机密 PRIVATE"], inbox
+                assert call("search_messages", {"folder": "Missing"})["isError"]
                 reply = {"to": ["new@example.net"], "subject": "回复:季度报告初稿", "body": "收到"}
                 reply["in_reply_to"] = hit[0]["message_id"]
                 draft = call("save_draft", reply)

@@ -12,7 +12,7 @@ search_encoding = "auto"
 address = "@MAILBOX@"
 imap_host = "@IMAP_HOST@"
 imap_port = 993
-# ChatGPT can read these folders and no others. Use exact names from `mail-mcp-admin setup-mailbox`.
-readable_folders = ["AI"]
+# ChatGPT can read every folder. To limit it, list exact names from `mail-mcp-admin setup-mailbox`:
+# readable_folders = ["INBOX", "AI"]
 # Only needed if setup-mailbox cannot find the folder for drafts by itself.
 # drafts_folder = "Drafts"

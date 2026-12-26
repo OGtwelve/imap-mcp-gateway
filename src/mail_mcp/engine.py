@@ -12,7 +12,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 # The only engine tools this process will ever call.
-ENGINE_TOOLS = frozenset({"list_emails_metadata", "get_emails_content", "save_draft"})
+ENGINE_TOOLS = frozenset({"list_mailboxes", "list_emails_metadata", "get_emails_content", "save_draft"})
 CALL_TIMEOUT = 50
 
 
@@ -68,14 +68,14 @@ class FakeEngine:
         self._ids = itertools.count(1)
         rows = [
             (
-                "AI",
+                "INBOX",
                 "101",
                 "测试邮件:项目会议改到周四",
                 "Test Sender <sender@example.com>",
                 "会议改到周四下午三点,请确认是否能参加。",
             ),
-            ("AI", "102", "Fake invoice 2026-001", "Billing <billing@example.com>", "An invented invoice, USD 12.00."),
-            ("INBOX", "900", "PRIVATE inbox message", "Private <private@example.com>", "This must never be returned."),
+            ("INBOX", "102", "Fake invoice 2026-001", "Billing <billing@example.com>", "An invented invoice."),
+            ("Archive", "900", "Archived test message", "Old Sender <old@example.com>", "An archived message."),
         ]
         self._mail = [
             {
@@ -96,6 +96,9 @@ class FakeEngine:
         if tool not in ENGINE_TOOLS:
             raise EngineError(f"engine tool not allowed: {tool}")
         self.calls.append((tool, args))
+        if tool == "list_mailboxes":
+            names = ("INBOX", "Archive", "Drafts")
+            return {"result": [{"name": n, "delimiter": "/", "flags": []} for n in names]}
         if tool == "save_draft":
             draft = {**args, "email_id": str(next(self._ids)), "mailbox": "Drafts", "status": "saved"}
             self.drafts.append(draft)

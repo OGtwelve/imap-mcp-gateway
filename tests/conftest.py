@@ -86,10 +86,12 @@ class Harness:
 
 
 @pytest.fixture
-def h(tmp_path):
+def h(tmp_path, request):
+    folders = getattr(request, "param", 'readable_folders = ["INBOX"]')
     (tmp_path / "config.toml").write_text(
         f'public_url = "{BASE}"\nstate_dir = "{tmp_path}"\nengine = "fake"\n'
-        '[accounts.main]\naddress = "owner@example.com"\nreadable_folders = ["AI"]\n'
+        '[accounts.main]\naddress = "owner@example.com"\n'
+        f'{folders}\n'
     )
     config = load(tmp_path / "config.toml")
     creds = create_credentials(tmp_path / "credentials.json", PASSWORD)

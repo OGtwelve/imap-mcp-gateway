@@ -82,8 +82,8 @@ def setup_mailbox(config: Config) -> None:
             sys.exit(f"{account.name}: login failed: {e}")
         print(f"{account.name}: login works. Folders on the server:")
         for name in folders:
-            print(f"  {'[readable]' if name in account.readable_folders else '          '} {name}")
-        for name in set(account.readable_folders) - set(folders):
+            print(f"  {'[readable]' if account.can_read(name) else '          '} {name}")
+        for name in set(account.readable_folders or ()) - set(folders):
             print(f"  WARNING: readable folder {name!r} does not exist; copy the exact name from this list")
         drafts = pick_drafts(account, folders)
         if drafts is None:
@@ -133,7 +133,7 @@ async def _check(config: Config) -> bool:
         except EngineError as e:
             good = False
             print(f"{account.name}: drafts folder FAILED: {e}")
-        for folder in account.readable_folders:
+        for folder in account.readable_folders or ("INBOX",):
             where = f"{account.name}/{folder}"
             base = {"account_name": account.name, "mailbox": folder}
             try:

@@ -123,7 +123,7 @@ go_live() {
   sed -i 's/^engine = "fake"$/engine = "imap"/' /etc/mail-mcp/config.toml
   systemctl restart mail-mcp
   sleep 2; systemctl is-active --quiet mail-mcp || die "the service did not start; see: journalctl -u mail-mcp -n 50"
-  say "Now serving the real mailbox, limited to readable_folders in /etc/mail-mcp/config.toml"
+  say "Now serving the real mailbox. To limit the folders, set readable_folders in /etc/mail-mcp/config.toml"
 }
 
 uninstall() {

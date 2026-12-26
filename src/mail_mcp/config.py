@@ -14,11 +14,14 @@ class ConfigError(ValueError):
 class Account:
     name: str
     address: str
-    readable_folders: tuple[str, ...]
+    readable_folders: tuple[str, ...] | None = None  # None: every folder
     imap_host: str = ""
     imap_port: int = 993
     imap_tls: bool = True
     drafts_folder: str = ""
+
+    def can_read(self, folder: str) -> bool:
+        return self.readable_folders is None or folder in self.readable_folders
 
 
 @dataclass(frozen=True)
@@ -56,15 +59,17 @@ def load(path: str | Path) -> Config:
     accounts = {}
     for name, item in raw.get("accounts", {}).items():
         folders = item.get("readable_folders")
-        if not isinstance(folders, list) or not folders or not all(isinstance(f, str) and f for f in folders):
-            raise ConfigError(f"accounts.{name}.readable_folders must list at least one folder")
+        if folders is not None:
+            if not isinstance(folders, list) or not folders or not all(isinstance(f, str) and f for f in folders):
+                raise ConfigError(f"accounts.{name}.readable_folders must list at least one folder, or be left out")
+            folders = tuple(folders)
         imap_host, tls = item.get("imap_host", ""), item.get("imap_tls", True)
         if engine == "imap" and not imap_host:
             raise ConfigError(f"accounts.{name}.imap_host is required")
         if not tls and imap_host not in {"localhost", "127.0.0.1"}:
             raise ConfigError(f"accounts.{name}.imap_tls can only be off for a local test server")
         port, drafts = int(item.get("imap_port", 993)), item.get("drafts_folder", "")
-        accounts[name] = Account(name, item["address"], tuple(folders), imap_host, port, tls, drafts)
+        accounts[name] = Account(name, item["address"], folders, imap_host, port, tls, drafts)
     if not accounts:
         raise ConfigError("at least one account is required")
     encoding = raw.get("search_encoding", "auto")
