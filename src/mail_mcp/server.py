@@ -182,13 +182,27 @@ def build_app(config: Config, engine: Engine, provider: OwnerProvider, post: Pos
             "seen": False if unread_only else None,
         }
         args |= {k: v for k, v in optional.items() if v is not None}
-        result = await run("list_emails_metadata", account, args, folder=folder)
+        muting = chosen.quiet_senders and not (subject or sender or text or include_quiet)
+        started, left_out = time.monotonic(), 0
+        while True:
+            result = await run("list_emails_metadata", account, args, folder=folder)
+            if not muting:
+                break
+            found = result["emails"]
+            result["emails"] = [m for m in found if not chosen.is_quiet(m["sender"])]
+            left_out += len(found) - len(result["emails"])
+            # With only_since, the next page looks further back, so the total does not tell where the folder ends.
+            ended = not found or (args["page"] * page_size >= result["total"] and "only_since" not in result)
+            if left_out:
+                result["left_out_from_muted_senders"] = left_out
+                if not ended:
+                    result["more"] = f"There are older messages. Call again with page={args['page'] + 1}."
+            # A page of nothing but muted mail must not look like an empty inbox.
+            if result["emails"] or ended or args["page"] == page + 3 or time.monotonic() > started + 15:
+                break
+            args["page"] += 1
         if text and not text.isascii() and not result["emails"]:
             result["warning"] = SEARCH_WARNING
-        if chosen.quiet_senders and not (subject or sender or text or include_quiet):
-            shown = [m for m in result["emails"] if not chosen.is_quiet(m["sender"])]
-            if left_out := len(result["emails"]) - len(shown):
-                result |= {"emails": shown, "left_out_from_muted_senders": left_out}
         return {"notice": UNTRUSTED, **result}
 
     @mcp.tool(annotations=READ)

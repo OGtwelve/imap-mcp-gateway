@@ -1,6 +1,6 @@
 [project]
 name = "imap-mcp-gateway"
-version = "0.8.0"
+version = "0.8.1"
 description = "Self-hosted gateway that lets ChatGPT and dots read, draft and send mail over IMAP and SMTP"
 readme = "README.md"
 license = "MIT"

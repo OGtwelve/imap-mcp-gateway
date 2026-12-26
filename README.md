@@ -1,86 +1,74 @@
-# imap-mcp-gateway
+<div align="center">
+
+# 📬 imap-mcp-gateway
+
+<p><img src="docs/images/banner.png" width="860" alt="Your mailbox, inside ChatGPT: read, search, draft and send"></p>
+
+**Let ChatGPT read, search, draft and send your mail.<br>Any IMAP mailbox, through your own server.**
 
 [![CI](https://github.com/OGtwelve/imap-mcp-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/OGtwelve/imap-mcp-gateway/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/OGtwelve/imap-mcp-gateway?color=1d4fd7)](https://github.com/OGtwelve/imap-mcp-gateway/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-1d4fd7)](LICENSE)
+![Python 3.12](https://img.shields.io/badge/python-3.12-1d4fd7?logo=python&logoColor=white)
+![MCP server](https://img.shields.io/badge/MCP-server-1d4fd7)
 
-[简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Quick start](#-quick-start) · [What works](#-what-works) · [Docs](#-docs)
 
-Let ChatGPT, including [dots](https://learn.chatgpt.com/docs/dots), work with any IMAP mailbox, through your own
-server. It reads, searches, drafts and, if you like, sends. It cannot delete or move anything.
+</div>
 
-Useful for mail hosts that have no ChatGPT plugin, such as Tencent Exmail (WeCom mail), QQ Mail, NetEase 163 or a
-self-hosted server.
+## 💬 Just ask
 
-```
-ChatGPT ──HTTPS + OAuth──> nginx ──> mail-mcp ──> mcp-email-server ──IMAP──> your mailbox
-                                       │
-                          mail tools · login page · audit log
-```
+- 📥 *"What came in today that I need to answer?"*
+- 🔎 *"Find the invoice from Example Ltd. in October."*
+- 📝 *"Draft a polite reply: we need until Friday."*
+- 📎 *"Send this table to colleague@example.com as a CSV file."*
+- ⏰ *"Check every hour. Only tell me about mail that matters."*, with [dots](https://learn.chatgpt.com/docs/dots)
 
-IMAP is handled by [mcp-email-server](https://github.com/Wh1isper/mcp-email-server). This project adds what is
-needed to put it on the public internet for one person.
+## ✨ Why this one
 
-## Status
+- 🌏 **For mailboxes without a ChatGPT plugin**, such as Tencent Exmail (WeCom mail), QQ Mail, 163 or your own server
+- 🏠 **Your server, your password.** The mail password stays there. ChatGPT never sees it
+- 🔐 **Only you.** Password plus authenticator code, and only one ChatGPT connection is accepted
+- 🧯 **Cannot delete or move mail.** There is no tool for it
+- 🔕 **Mute noisy senders.** They stay searchable
+- 🧪 **Try it with invented mail first**, then switch to the real mailbox
 
-Early, but in use with Tencent Exmail and a ChatGPT Plus account. As of December 2026:
+## 🚦 What works
 
-| Part | State |
+As of December 2026. The project is young.
+
+| | State |
 | --- | --- |
-| Login and connection from ChatGPT | Works |
-| List and read mail | Works. Listing is confirmed with Tencent Exmail |
-| Search by subject or sender | Works. Subject search is confirmed with Tencent Exmail |
-| Save a draft | Works. Tencent Exmail accepts drafts from the mail engine, but one from ChatGPT is not confirmed there yet |
-| Other mail providers | Should work over standard IMAP, but untested. See [Mail servers](#mail-servers) |
-| Hear about new mail | Ask your dot to check every hour. Instant notifications [do not work yet](#new-mail) |
-| [Send mail](#send-mail) | Works once you name a server for it. A test message through Tencent Exmail arrived. Not yet confirmed from ChatGPT |
-| [Attach files](#attachments) | New. Text files that ChatGPT writes work in tests. Files that ChatGPT hands over, such as PDF, Word and images, are not yet confirmed, and depend on whether your server can reach OpenAI's file hosts |
-| Delete or move mail, open attachments | Not offered |
+| 📥 List, read and search mail | ✅ In use with Tencent Exmail and ChatGPT Plus |
+| 📝 Save drafts | 🧪 Works in tests. Not yet confirmed from ChatGPT on a real mailbox |
+| 📤 [Send mail](docs/sending.md) | 🧪 A test message through Tencent Exmail arrived. Not yet confirmed from ChatGPT |
+| 📎 [Attach files](docs/sending.md#attachments) | 🧪 Text and CSV work in tests. PDF, Office files and images are new and not yet confirmed |
+| ⏰ [Hourly check for new mail](docs/new-mail.md) | ✅ In use with a dot |
+| ⚡ [Instant notifications](docs/new-mail.md#what-does-not-work-yet-instant-notifications) | ❌ Not yet |
 
-Automated tests cover the login flow, the access rules, the installer and a real IMAP server (Dovecot). The login page
-and token storage are this project's own code, built on the MCP SDK, and have had no independent audit.
+**Mailboxes**
 
-## What ChatGPT can do
+![Tencent Exmail: in use](https://img.shields.io/badge/Tencent_Exmail-in_use-2ea44f)
+![QQ Mail: should work](https://img.shields.io/badge/QQ_Mail-should_work-dbab09)
+![163 and 126: should work](https://img.shields.io/badge/163_·_126-should_work-dbab09)
+![Alibaba Mail: should work](https://img.shields.io/badge/Alibaba_Mail-should_work-dbab09)
+![Feishu Mail: should work](https://img.shields.io/badge/Feishu_Mail-should_work-dbab09)
+![Gmail: should work](https://img.shields.io/badge/Gmail-should_work-dbab09)
+![Self-hosted: should work](https://img.shields.io/badge/self--hosted-should_work-dbab09)
+![iCloud Mail: uncertain](https://img.shields.io/badge/iCloud_Mail-uncertain-lightgrey)
+![Outlook: not supported](https://img.shields.io/badge/Outlook-not_supported-d73a49)
 
-| Tool | Effect |
-| --- | --- |
-| `list_accounts` | Lists accounts and readable folders |
-| `search_messages` | Lists or searches one folder, the inbox by default, by date, subject, sender or text |
-| `read_message` | Reads one message without marking it as read |
-| `save_draft` | Saves a draft, with attachments if you like. You review and send it yourself |
-| `send_message` | Sends a message at once, with attachments if you like. Exists only if you [set it up](#send-mail) |
+"Should work" means that the server answers, but nobody has reported a real mailbox yet. Tried one? Please
+[open an issue](https://github.com/OGtwelve/imap-mcp-gateway/issues). Addresses and passwords for each are in
+[Mail servers](docs/mail-servers.md#common-providers).
 
-There is no tool to delete or move mail, or to open attachments. Until you set up sending, the mail engine has
-draft permission only and no SMTP settings, so a bug in this layer still cannot send or delete.
+## 🚀 Quick start
 
-## Safety model
+**You need** Ubuntu 24.04 with nginx, a domain name that points to it, and a ChatGPT account that shows
+**Add custom MCP server** at [chatgpt.com/plugins](https://chatgpt.com/plugins). OpenAI lists it for
+Business and Enterprise. Some Plus accounts have it too, so check first.
 
-- **Optional folder limit.** By default every folder is readable. Set `readable_folders` to allow only some. The list
-  lives in a root-owned file and cannot be changed through ChatGPT.
-- **One owner.** Login needs a password and an authenticator code.
-- **One connection.** Only ChatGPT can ask for access, and the first ChatGPT connection you log in to becomes the only
-  one accepted. Anyone else who points their ChatGPT at your server is refused. Until that first login, do not log in
-  through a link you did not start yourself.
-- **Little to steal.** OAuth tokens are stored as hashes. The mail password is stored on your server, readable only
-  by the service user. Use a client-specific password so you can revoke it separately.
-- **Quiet logs.** The audit log records tool, folder, message ID and the recipients of drafts and sent mail. It never
-  records subjects, bodies or search text. Subjects and senders fetched for a search are kept in memory to speed up
-  the next one, and are not written to disk.
-
-What it does **not** protect against:
-
-- **Everything ChatGPT reads is sent to OpenAI.** On personal plans, check "Improve the model for everyone" first.
-- **Prompt injection.** A message can contain instructions aimed at the model. This server limits what it can do
-  *here*, not what ChatGPT can do with its other tools. If your inbox receives sign-in codes or password resets,
-  consider a folder limit. If you set up sending, such a message could also make ChatGPT send mail. To limit who it
-  can write to, set `send_to`.
-
-## Install
-
-You need Ubuntu 24.04 with nginx, a domain name pointing to the server, and a ChatGPT account that shows
-**Add custom MCP server** at [chatgpt.com/plugins](https://chatgpt.com/plugins) in a browser. OpenAI's help page lists
-this for Business and Enterprise. It has also appeared on Plus, but not for everyone, so check before you install.
-
-> The desktop app's **Settings → MCP servers** (STDIO or Streamable HTTP) is a different feature. It configures local
-> tasks on that computer, and ChatGPT on the web does not read it.
+**1. Install**
 
 ```bash
 curl -fLO https://github.com/OGtwelve/imap-mcp-gateway/releases/latest/download/mail-mcp.tar.gz
@@ -91,227 +79,94 @@ sudo -E bash install.sh preflight   # changes nothing
 sudo -E bash install.sh install
 ```
 
-[Mail servers](#mail-servers) lists the `IMAP_HOST` of common providers. If yours does not use port 993, also set
-`IMAP_PORT`.
+It adds one system user, one service and one nginx site, and leaves your other sites alone.
 
-The installer adds one system user, one systemd service and one nginx site. It does not edit existing sites. If they
-are missing, it also installs `python3-venv` and `certbot`, whose timer renews the certificate. In
-mainland China, also set `PIP_INDEX=https://mirrors.cloud.tencent.com/pypi/simple/`; packages are verified by hash.
+**2. Connect ChatGPT**
 
-It starts with **invented mail**, so you can test the connection first:
+At [chatgpt.com/plugins](https://chatgpt.com/plugins), select **+**, then **Add custom MCP server**. Enter
+`https://<your domain>/mcp` with **OAuth**, and log in. Ask ChatGPT to list your inbox: you should see two invented
+messages.
 
-1. Open [chatgpt.com/plugins](https://chatgpt.com/plugins), select **+**, then **Add custom MCP server**.
-2. Server URL: `https://<your domain>/mcp`. Authentication: **OAuth**. There is nothing else to fill in.
-3. Log in on the page that opens. Ask ChatGPT to list the messages in the inbox. You should see two test messages.
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/login.dark.png">
+  <img src="docs/images/login.png" width="300" alt="Login page: allow ChatGPT to read mail, save drafts and send mail">
+</picture></p>
 
-Then switch to real mail:
+**3. Switch to your real mail**
 
 ```bash
 sudo -E bash install.sh go-live
 ```
 
-This checks the mail login, the folders and the drafts folder first, and keeps the invented mail if anything fails.
-Afterwards, ask ChatGPT to list the inbox again. If that or the login fails, `sudo journalctl -u mail-mcp` shows why.
+It tests the mail login first and changes nothing if that fails.
 
-## Mail servers
+**4. Want it to send, too?** Add your `smtp_host`. [Here is how](docs/sending.md).
 
-The gateway is not tied to one provider. The address, server and port are in `/etc/mail-mcp/config.toml`, which only
-root can edit:
+<details>
+<summary>Good to know when installing</summary>
 
-```toml
-[accounts.main]
-address = "you@example.com"      # also used as the login name
-imap_host = "imap.example.com"
-imap_port = 993
-# drafts_folder = "Drafts"       # only if setup-mailbox cannot find it
-# readable_folders = ["INBOX"]   # leave out to allow every folder
+- If your mail server does not use port 993, also set `IMAP_PORT`.
+- In mainland China, also set `PIP_INDEX=https://mirrors.cloud.tencent.com/pypi/simple/`. Packages are verified by hash.
+- If `python3-venv` or `certbot` is missing, it is installed. The timer of `certbot` renews the certificate.
+- **Settings → MCP servers** in the ChatGPT desktop app is a different feature, for local tasks on that computer.
+- If something fails, `sudo journalctl -u mail-mcp` shows why.
+- To upgrade, download the new package and run `install` again with the same settings.
+
+</details>
+
+## 🔒 Before you connect a real mailbox
+
+> [!IMPORTANT]
+> - **Everything ChatGPT reads is sent to OpenAI.** On personal plans, check "Improve the model for everyone" first.
+> - **Mail can contain instructions aimed at the AI.** This could make ChatGPT send or reveal something. You can limit
+>   the readable folders (`readable_folders`) and the recipients (`send_to`).
+
+The login page and token storage have had no independent audit. More in [Safety model](docs/security.md).
+
+## 🧩 How it works
+
+```mermaid
+flowchart LR
+    A["💬 ChatGPT"] -- "HTTPS + OAuth" --> B["🏠 Your server<br>imap-mcp-gateway"] -- "IMAP + SMTP" --> C["📬 Your mailbox"]
 ```
 
-The port must be encrypted from the start (TLS), which is normally 993. Port 143 with STARTTLS is not supported. The
-settings for sending are under [Send mail](#send-mail).
-
-### Change the server, port or mailbox
-
-1. Edit the file: `sudo nano /etc/mail-mcp/config.toml`
-2. Run `sudo mail-mcp-admin setup-mailbox` and enter the password for mail clients. It logs in to the new server first.
-   If that fails, the previous mailbox stays in use.
-3. Run `sudo mail-mcp-admin check`. It tests the drafts folder, listing and search, and prints no mail content.
-4. Run `sudo systemctl restart mail-mcp`.
-
-ChatGPT stays connected, so you do not have to add the server again. Running `install.sh install` again does not change
-these settings. If you still serve the invented mail, run `sudo -E bash install.sh go-live` instead of steps 2 to 4.
-
-### Use several mailboxes
-
-Add a block for each one, such as `[accounts.work]`, then follow steps 2 to 4. `setup-mailbox` asks for every password
-again. ChatGPT sees all of them and can be told which to use.
-
-### Common providers
-
-All of these answered with a valid certificate in December 2026. The port is 993 for reading and 465 for sending,
-unless the table says otherwise. Only Tencent Exmail has been used with a real mailbox. If you try another one, please
-open an issue with the output of `check`.
-
-| Provider | `imap_host` | `smtp_host` | Password to enter |
-| --- | --- | --- | --- |
-| Tencent Exmail (WeCom mail) | `imap.exmail.qq.com` | `smtp.exmail.qq.com` | Client-specific password if secure login is on. An administrator may have to allow IMAP |
-| QQ Mail | `imap.qq.com` | `smtp.qq.com` | [Authorization code](https://service.mail.qq.com/detail?search=imap), after turning on IMAP |
-| NetEase 163, 126 | `imap.163.com`, `imap.126.com` | `smtp.163.com`, `smtp.126.com` | [Authorization code](https://help.mail.163.com/searchFAQ.do?m=search&word=%E6%8E%88%E6%9D%83%E7%A0%81), after turning on IMAP |
-| Alibaba Mail | `imap.qiye.aliyun.com` | `smtp.qiye.aliyun.com` | [Client password](https://help.aliyun.com/zh/document_detail/36576.html). An administrator has to allow mail clients |
-| Feishu Mail | `imap.feishu.cn` | `smtp.feishu.cn` | [Dedicated password](https://www.feishu.cn/hc/en-US/articles/902478147400-log-in-to-feishu-mail-through-a-third-party-email-client) from the desktop app. An administrator has to allow mail clients |
-| Gmail | `imap.gmail.com` | `smtp.gmail.com` | [App password](https://support.google.com/mail/answer/185833), which needs 2-Step Verification |
-| iCloud Mail | `imap.mail.me.com` | `smtp.mail.me.com`, port 587 | [App-specific password](https://support.apple.com/en-us/102525). Apple may expect only the part before the @ as the login name, which is not supported yet |
-| Outlook.com, Microsoft 365 | Not supported | Not supported | They no longer accept passwords over IMAP |
-
-For a self-hosted server, use its own name. Its certificate must be valid.
-
-## Send mail
-
-Once you name a server for it, ChatGPT can send messages and replies in your name, without you pressing send.
-
-1. Add the server to the mailbox in `/etc/mail-mcp/config.toml`, for example under `[accounts.main]`:
-
-   ```toml
-   smtp_host = "smtp.example.com"
-   smtp_port = 465                  # or 587 for STARTTLS, which is untested so far
-   ```
-
-2. Run `sudo mail-mcp-admin setup-mailbox`. It also logs in to this server, with the same password, and sends nothing.
-   Then run `sudo systemctl restart mail-mcp`.
-3. Run `sudo mail-mcp-admin test-send you@example.net`. This sends a real test message with a small attachment, and
-   looks for a copy in the folder for sent mail, which can take a minute.
-4. Open the connection at [chatgpt.com/plugins](https://chatgpt.com/plugins) and select **Refresh**, so that ChatGPT
-   learns about `send_message`. You do not have to log in again.
-
-By default it can write to anyone, as often as you ask. These lines are optional:
-
-```toml
-sender_name = "Your Name"         # what recipients see; the address if left out
-send_to = ["example.net", "colleague@example.com"]   # only these domains and addresses
-send_limit = 50                   # messages in 24 hours
-sent_folder = "Sent Messages"     # only if setup-mailbox cannot find it
-save_sent_copy = false            # only if test-send says so
-```
-
-The text of a message is plain text. Hidden copies, another sender address and another reply address are not supported.
-
-ChatGPT sometimes repeats a call when an answer takes long. The same message is therefore not sent twice within 10
-minutes. If the connection breaks at the wrong moment, ChatGPT is told that the result is unknown and not to send again.
-
-Whether ChatGPT asks you before it sends is up to ChatGPT. If you want to approve every message, leave `smtp_host` out
-and send the drafts yourself. To turn sending off again, remove `smtp_host`, then repeat step 2.
-
-### Attachments
-
-Ask for it in your own words, such as "Send this table to colleague@example.com as a CSV file" or "Attach the PDF I just
-uploaded". It works for messages and drafts, up to 10 MB together.
-
-| Kind of file | How it gets here |
+| Tool | What it does |
 | --- | --- |
-| `.txt`, `.csv`, `.tsv`, `.md`, `.json`, `.xml`, `.yaml`, `.ics` | ChatGPT writes the content into the request |
-| PDF, Word, Excel, PowerPoint, OpenDocument, images, audio, `.mp4`, `.zip` | ChatGPT passes a link, and your server downloads the file from OpenAI |
+| `list_accounts` | Lists mailboxes and readable folders |
+| `search_messages` | Lists or searches one folder by date, subject, sender or text |
+| `read_message` | Reads one message, without marking it as read |
+| `save_draft` | Saves a draft, for you to send |
+| `send_message` | Sends a message. Exists only after you add `smtp_host` |
 
-If a file does not arrive, nothing is sent. Files are deleted from your server once the message is sent or saved.
+The mail itself is handled by [mcp-email-server](https://github.com/Wh1isper/mcp-email-server). This project puts it on
+the public internet safely, for one person.
 
-The second kind depends on the network of your server. From one in mainland China, in December 2026:
-
-| File host of OpenAI | Connections that worked |
-| --- | --- |
-| `files.oaiusercontent.com` | 0 of 8 |
-| `sdmntpr….oaiusercontent.com` | 4 of 8. The gateway tries up to 12 times |
-| `oaisdmntpr….blob.core.windows.net` | 16 of 16 |
-
-ChatGPT chooses the host. After a try, `sudo journalctl -u mail-mcp | grep '"event": "file"'` shows which one it was.
-
-### Copies of sent mail
-
-The gateway saves a copy of each sent message in your folder for sent mail. Tencent Exmail does not allow this and
-answers `Mail has saved by smtp!`. QQ Mail is reported to do the same. For their servers, the gateway therefore saves
-none. Exmail kept a copy of its own in at least one test, but it can take longer than a minute to appear.
-
-## Operate
+## 🧰 Everyday commands
 
 | Task | Command |
 | --- | --- |
-| Check mail login, drafts folder and search, and the login for sending | `sudo mail-mcp-admin check` |
+| Check that everything works | `sudo mail-mcp-admin check` |
 | Send a test message | `sudo mail-mcp-admin test-send <address>` |
-| Change the mail server, port, mailbox or password | See [Mail servers](#change-the-server-port-or-mailbox) |
-| Log out ChatGPT, or replace the connection after adding it again | `sudo mail-mcp-admin revoke` |
-| Limit readable folders | Edit `/etc/mail-mcp/config.toml`, then `sudo systemctl restart mail-mcp` |
-| Audit log | `sudo journalctl -u mail-mcp` |
+| Change settings | `sudo nano /etc/mail-mcp/config.toml`, then `sudo systemctl restart mail-mcp` |
+| Log out ChatGPT, or accept a new connection | `sudo mail-mcp-admin revoke` |
+| See what ChatGPT did | `sudo journalctl -u mail-mcp` |
 | Remove | `sudo bash install.sh uninstall` |
 
-## New mail
+## 📚 Docs
 
-### What works: a check every hour
+- 📮 [Mail servers](docs/mail-servers.md): addresses of common providers, change the mailbox, use several, limits
+- 📤 [Send mail](docs/sending.md): turn it on, attachments, copies of sent mail
+- 🔔 [New mail](docs/new-mail.md): hourly check, mute senders, state of instant notifications
+- 🔒 [Safety model](docs/security.md): what is protected and what is not
 
-Give your dot a standing task. Replace the example senders with your own, or [mute](#mute-senders) them:
-
-> Every hour, list the messages that arrived in my inbox since your last check. Ignore newsletters, promotions and
-> automatic notifications, and everything from news@example.com and example.net. Always tell me about mail from
-> boss@example.com. For the rest, give me the sender, the subject and whether I need to answer. Open a message only if
-> you cannot tell from its subject. If nothing is left, do not message me.
-
-ChatGPT applies this filter itself, so it still sees the sender and subject of every new message.
-
-### Mute senders
-
-For senders you never want to hear about, add them to the mailbox in `/etc/mail-mcp/config.toml`, then run
-`sudo systemctl restart mail-mcp`:
-
-```toml
-quiet_senders = ["noreply@example.com", "example.net"]   # addresses or whole domains
-```
-
-A plain listing, such as the hourly check, then leaves them out and only says how many messages that were. Nothing is
-lost: ask for the sender, the subject or a word in the text, and ChatGPT finds them as before.
-
-### What does not work yet: instant notifications
-
-ChatGPT can subscribe to a server through [MCP Events](https://developers.openai.com/plugins/build/mcp-events). The
-gateway offers the event `mail.received`, but so far only `sudo mail-mcp-admin test-event` sends one, with an invented
-message. Watching the mailbox and filtering senders are not built, because delivery has to work first:
-
-| Step | Result in December 2026 |
-| --- | --- |
-| ChatGPT Plus finds the event and asks to subscribe | Works |
-| A server in mainland China contacts ChatGPT's callback address | Fails. `connectors.api.openai.com` resolves to a wrong address there, so the subscription is never completed |
-| The same server goes through a [relay](relay/README.md) on Cloudflare in the United States | Fails. OpenAI answers `unsupported_country_region_territory` or a block page |
-| A server outside mainland China | Not tried with a real subscription. The callback address answers normally from the United States |
-
-If your server is outside mainland China, you can try it:
-
-1. Add `events = true` to `/etc/mail-mcp/config.toml`, above `[accounts.main]`, or change the existing line. Then run
-   `sudo systemctl restart mail-mcp`.
-2. Open the connection at [chatgpt.com/plugins](https://chatgpt.com/plugins) and select **Refresh**. The event
-   `mail.received` should appear next to the tools.
-3. Ask your dot to subscribe to `mail.received` and to tell you when it fires.
-4. Run `sudo mail-mcp-admin test-event`. Your dot should react to a test message.
-
-If a step fails, `sudo journalctl -u mail-mcp | grep mcp_events` shows how far it got. While a subscription exists, its
-callback address and signing key are stored on your server. `sudo mail-mcp-admin revoke` deletes them.
-
-## Limits
-
-- The login name is always the full mail address. Servers that expect a different one do not work yet.
-- In folders with more than 10,000 messages, a plain listing covers recent mail only. Ask for a period to go further
-  back.
-- Some mail servers, Tencent Exmail among them, ignore the words of a search and return everything. The gateway
-  notices this and compares subjects and senders itself, from new to old. One call takes up to about 30 seconds and
-  covers a few hundred messages; ChatGPT is told how far it got and how to continue. Naming a period makes it much
-  faster. Searching message text is refused on such servers, because the answer would be wrong.
-- On any server, a search for non-English words that finds nothing is checked this way too, so it takes longer.
-- Each call starts the IMAP engine, which takes about two seconds and leaves no process running in between.
-
-## Develop
+## 🤝 Develop
 
 ```bash
 uv venv && uv pip install -e '.[dev]'
 .venv/bin/python -m pytest -q
 ```
 
-`tests/e2e_imap.py` and `tests/e2e_smtp.py` run against a local Dovecot, and `deploy/test_install.sh` tests the
-installer in a container.
-The commands are in [ci.yml](.github/workflows/ci.yml).
+Further tests run against a real IMAP server and test the installer in a container. The commands are in
+[ci.yml](.github/workflows/ci.yml). Issues and pull requests are welcome.
 
-MIT licensed. Not affiliated with OpenAI or Tencent.
+[MIT](LICENSE) · Not affiliated with OpenAI or Tencent

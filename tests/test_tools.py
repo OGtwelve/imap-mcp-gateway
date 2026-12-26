@@ -124,6 +124,25 @@ def test_muted_senders_are_left_out_unless_asked_for(h, token):
     assert not h.tool("read_message", INBOX | {"email_id": "102"}, token)["isError"]
 
 
+@pytest.mark.parametrize("h", [QUIET], indirect=True)
+def test_a_page_of_muted_mail_does_not_look_like_an_empty_inbox(h, token):
+    real, muted = h.engine._mail[:2]
+
+    def listing(mail, **args):
+        h.engine._mail = [m | {"email_id": str(n)} for n, m in enumerate(mail, 1)]
+        found = h.tool("search_messages", INBOX | args, token)["structuredContent"]
+        shown = [m["email_id"] for m in found["emails"]]
+        return shown, found.get("left_out_from_muted_senders"), found.get("more", "")[-7:]
+
+    assert listing([muted] * 22 + [real]) == (["23"], 22, "")
+    assert listing([muted] * 10 + [real] * 2) == (["11", "12"], 10, "")
+    assert listing([real] + [muted] * 9 + [real]) == (["1"], 9, "page=2.")
+    assert listing([muted] * 10) == ([], 10, "")
+    assert listing([muted] * 45 + [real]) == ([], 40, "page=5.")
+    assert listing([muted] * 45 + [real], page=5) == (["46"], 5, "")
+    assert listing([real] * 11) == ([str(n) for n in range(1, 11)], None, "")
+
+
 @pytest.mark.parametrize("sender,quiet", [
     ("Billing <billing@example.com>", True), ("BILLING@EXAMPLE.COM", True), ('"News, daily" <a@news.example>', True),
     ("billing@example.com <boss@example.com>", False), ("a@sub.news.example", False),

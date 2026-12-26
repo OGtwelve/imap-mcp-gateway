@@ -135,7 +135,9 @@ class FakeEngine:
             if value := args.get(bound):
                 limit = datetime.fromisoformat(value)
                 mail = [m for m in mail if keep(datetime.fromisoformat(m["date"]), limit)]
-        return {"mailbox": folder, "total": len(mail), "emails": [_without(m, "folder", "body") for m in mail]}
+        page, size = args.get("page", 1), args.get("page_size", 10)
+        rows = [_without(m, "folder", "body") for m in mail[(page - 1) * size : page * size]]
+        return {"mailbox": folder, "page": page, "page_size": size, "total": len(mail), "emails": rows}
 
 
 def recipients(args: dict[str, Any]) -> list[str]:
