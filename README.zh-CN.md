@@ -14,14 +14,14 @@ ChatGPT ──HTTPS + OAuth──> nginx ──> mail-mcp ──> mcp-email-serv
 
 IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 处理。本项目补上的是:把它安全地放到公网上,只给你一个人用。
 
-> **状态:早期。** 自动测试覆盖了登录流程、访问规则、安装脚本和真实的 IMAP 服务器(Dovecot)。已在 ChatGPT Plus 账号上连通,还没有在商业邮箱上确认过。登录页和令牌存储是本项目基于 MCP SDK 自己写的,没有经过独立审计。
+> **状态:早期。** 自动测试覆盖了登录流程、访问规则、安装脚本和真实的 IMAP 服务器(Dovecot)。已在 ChatGPT Plus 账号上连通。腾讯企业邮已确认能登录和列出邮件,其他商业邮箱还没测过。登录页和令牌存储是本项目基于 MCP SDK 自己写的,没有经过独立审计。
 
 ## ChatGPT 能做什么
 
 | 工具 | 作用 |
 | --- | --- |
 | `list_accounts` | 列出邮箱和可读的文件夹 |
-| `search_messages` | 搜索一个文件夹,默认是收件箱 |
+| `search_messages` | 按日期、主题、发件人或正文列出或搜索一个文件夹,默认是收件箱 |
 | `read_message` | 读一封信,不会标为已读 |
 | `save_draft` | 保存草稿,由你自己检查并发送 |
 
@@ -33,7 +33,7 @@ IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 
 - **只认一个人。** 登录需要密码加动态码。
 - **只认一个连接。** 只有 ChatGPT 能申请访问,你第一次登录成功的那个 ChatGPT 连接会成为唯一被接受的连接,别人把自己的 ChatGPT 指向你的服务器会被拒绝。首次登录之前,不要在不是你自己发起的链接里登录。
 - **可偷的东西少。** OAuth 令牌只存哈希。邮箱密码存在你的服务器上,只有服务用户能读。请使用客户端专用密码,方便单独作废。
-- **日志不含内容。** 审计日志只记工具、文件夹、邮件编号和草稿收件人,不记主题、正文和搜索词。
+- **日志不含内容。** 审计日志只记工具、文件夹、邮件编号和草稿收件人,不记主题、正文和搜索词。搜索时取回的主题和发件人只留在内存里,供下次搜索加速,不写入磁盘。
 
 它**防不住**的:
 
@@ -78,7 +78,7 @@ sudo -E bash install.sh go-live
 
 | 目的 | 命令 |
 | --- | --- |
-| 检查邮箱登录、草稿箱和中文搜索 | `sudo mail-mcp-admin check` |
+| 检查邮箱登录、草稿箱和搜索 | `sudo mail-mcp-admin check` |
 | 让 ChatGPT 退出登录,或重新添加后换成新连接 | `sudo mail-mcp-admin revoke` |
 | 限制可读文件夹 | 编辑 `/etc/mail-mcp/config.toml`,再 `sudo systemctl restart mail-mcp` |
 | 更换邮箱密码 | `sudo mail-mcp-admin setup-mailbox`,再 `sudo systemctl restart mail-mcp` |
@@ -90,7 +90,8 @@ sudo -E bash install.sh go-live
 - 新邮件不会主动通知 ChatGPT,可以让 dot 定时查看。
 - 不支持 Outlook.com 和 Microsoft 365,它们的 IMAP 已不接受密码登录。
 - 超过 1 万封的文件夹,直接列邮件只看最近的;要看更早的,请指定时间范围。
-- 有些邮件服务器搜不准中文。`setup-mailbox` 和 `check` 会报告这个问题,搜索结果可疑时也会提醒 ChatGPT。
+- 有些邮件服务器(包括腾讯企业邮)会忽略搜索词,把所有邮件都返回。网关会识别这种情况,改为自己从新到旧比对主题和发件人。每次调用最多约 30 秒,能查几百封,并告诉 ChatGPT 查到了哪天、怎么继续;指定时间范围会快很多。在这类服务器上搜正文会直接拒绝,因为结果不可信。
+- 在任何服务器上,中文搜索没有结果时也会这样再核对一遍,所以会慢一些。
 - 每次调用都会启动一次 IMAP 引擎,约两秒;空闲时不占进程。
 
 MIT 许可。与 OpenAI、腾讯无关联。

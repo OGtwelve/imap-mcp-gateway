@@ -114,7 +114,11 @@ install_all() {
   code=$(curl -sS -m 10 -o /dev/null -w '%{http_code}' --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/mcp" -X POST || true)
   [[ $code == 401 ]] || die "expected 401 from https://$DOMAIN/mcp without a login, got $code"
   echo "https://$DOMAIN/mcp answers and refuses anonymous access"
-  say "Done. It serves INVENTED mail until you run: sudo bash install.sh go-live"
+  if grep -q '^engine = "fake"$' /etc/mail-mcp/config.toml; then
+    say "Done. It serves INVENTED mail until you run: sudo bash install.sh go-live"
+  else
+    say "Done. It serves the real mailbox. To test it: sudo mail-mcp-admin check"
+  fi
 }
 
 go_live() {

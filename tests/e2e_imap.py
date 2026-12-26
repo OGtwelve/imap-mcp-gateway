@@ -5,11 +5,13 @@ docker run -d --name mailmcp-dovecot -e USER_PASSWORD='{plain}testpass' -p 127.0
   -v $PWD/deploy/dovecot.test.conf:/etc/dovecot/conf.d/99-test.conf:ro dovecot/dovecot
 """
 
+import asyncio
 import imaplib
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from email.header import Header
 from email.mime.text import MIMEText
@@ -20,9 +22,11 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).parent))
 import conftest
+import deaf_proxy
 
 from mail_mcp.auth import create_credentials
 
+DEAF = 31144
 PORT, USER = 18899, f"owner{os.getpid()}@example.com"
 BASE = f"http://127.0.0.1:{PORT}"
 conftest.BASE = BASE
@@ -51,6 +55,7 @@ def seed():
     for folder, subject, body in (
         ("AI", "季度报告初稿", "请查收附件之前的说明。\n" + "长" * 25_000),
         ("AI", "Plain ascii", "hello"),
+        ("INBOX", "Second message", "hello again"),
         ("INBOX", "机密 PRIVATE", "do not leak"),
     ):
         msg = MIMEText(body, "plain", "utf-8")
@@ -67,11 +72,24 @@ def seed():
         m.noop()
     for subject in (b"recent 1", b"recent 2"):
         m.append("Huge", None, None, old.replace(b"old", subject))
+    # Arrival times in another time zone, across several day borders. One sender wrote a wrong date.
+    m.create("Dates")
+    now = time.time()
+    for i in range(24):
+        arrived = time.strftime("%d-%b-%Y %H:%M:%S +0800", time.gmtime(now - 3600 * (3 * i + 1) + 8 * 3600))
+        m.append("Dates", None, f'"{arrived}"', old.replace(b"old", b"Shift %d" % i))
     return m
+
+
+def start_deaf_server():
+    loop = asyncio.new_event_loop()
+    loop.run_until_complete(deaf_proxy.serve(DEAF, 31143, 0.001))
+    threading.Thread(target=loop.run_forever, daemon=True).start()
 
 
 def main():
     imap = seed()
+    start_deaf_server()
     with tempfile.TemporaryDirectory(dir="/var/lib/mail-mcp-e2e" if SANDBOX else None) as tmp:
         state = Path(tmp) / "state"
         state.mkdir(mode=0o700)
@@ -80,17 +98,16 @@ def main():
             f'public_url = "{BASE}"\nstate_dir = "{state}"\nengine = "imap"\nport = {PORT}\n[accounts.main]\n'
             f'address = "{USER}"\nimap_host = "127.0.0.1"\n'
             "imap_port = 31143\nimap_tls = false\n"
+            # The same mailbox behind a server that ignores search words.
+            f'[accounts.deaf]\naddress = "{USER}"\nimap_host = "127.0.0.1"\nimap_port = {DEAF}\nimap_tls = false\n'
         )
         creds = create_credentials(state / "credentials.json", conftest.PASSWORD)
         run = lambda *a, **k: subprocess.run([BIN, *a, "--config", str(config)], text=True, capture_output=True, **k)
         # getpass falls back to stdin when there is no terminal.
-        setup = run("setup-mailbox", input="testpass\n", start_new_session=True)
+        setup = run("setup-mailbox", input="testpass\ntestpass\n", start_new_session=True)
         print(setup.stdout or setup.stderr[-600:])
         assert setup.returncode == 0 and "[readable] AI" in setup.stdout and "saved in: Drafts" in setup.stdout
-        assert "INBOX: 1 messages, search" in setup.stdout and "1 headers" in setup.stdout, setup.stdout
-        forms = "utf-8 quoted 1, utf-8 literal 1, gbk quoted 1, gbk literal 1"
-        assert f"Chinese search, at least 1 expected: {forms}" in setup.stdout
-        assert "English search, at least 1 expected: found 1" in setup.stdout and "机密" not in setup.stdout
+        assert "INBOX: 2 messages, search" in setup.stdout and "2 headers" in setup.stdout, setup.stdout
         pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
         server = subprocess.Popen(serve_command(state, config), **pipes)
         checker = subprocess.Popen([BIN, "check", "--config", str(config)], stdout=subprocess.PIPE, text=True)
@@ -117,10 +134,32 @@ def main():
                 more = {"folder": "AI", "email_id": hit[0]["email_id"], "body_offset": 20_000}
                 assert "长" in call("read_message", more)["structuredContent"]["message"]["body"]
                 inbox = call("search_messages", {})["structuredContent"]
-                assert [m["subject"] for m in inbox["emails"]] == ["机密 PRIVATE"], inbox
+                assert {m["subject"] for m in inbox["emails"]} == {"机密 PRIVATE", "Second message"}, inbox
                 huge = call("search_messages", {"folder": "Huge"})["structuredContent"]
                 assert {m["subject"] for m in huge["emails"]} == {"recent 1", "recent 2"} and huge["only_since"], huge
                 assert call("search_messages", {"folder": "Missing"})["isError"]
+                deaf = {"account": "deaf", "folder": "AI"}
+                for words in ({"subject": "季度报告"}, {"sender": "zhang", "subject": "初稿"}):
+                    found = call("search_messages", deaf | words)["structuredContent"]
+                    assert [m["subject"] for m in found["emails"]] == ["季度报告初稿"], found
+                assert call("search_messages", deaf | {"sender": "nobody"})["structuredContent"]["emails"] == []
+                shifts = deaf | {"folder": "Dates", "subject": "shift"}
+                rows, more = [], {}
+                while True:
+                    part = call("search_messages", shifts | {"page_size": 8} | more)["structuredContent"]
+                    rows += [m["subject"] for m in part["emails"]]
+                    if "more" not in part:
+                        break
+                    more = dict(w.rstrip(".").split("=") for w in part["more"].split() if "=" in w)
+                    more["page"] = int(more["page"])
+                assert rows == [f"Shift {i}" for i in range(24)], rows
+                ago = lambda hours: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600 * hours))
+                period = call("search_messages", shifts | {"since": ago(30), "before": ago(12)})["structuredContent"]
+                assert [m["subject"] for m in period["emails"]] == [f"Shift {i}" for i in range(4, 10)], period
+                for words in ({"text": "hello"}, {"folder": "Huge", "text": "hello"}, {"unread_only": True}):
+                    assert "This mail server cannot" in str(call("search_messages", deaf | words)), words
+                recent = call("search_messages", deaf | {"folder": "Huge", "subject": "recent 2"})["structuredContent"]
+                assert [m["subject"] for m in recent["emails"]] == ["recent 2"], recent
                 reply = {"to": ["new@example.net"], "subject": "回复:季度报告初稿", "body": "收到"}
                 reply["in_reply_to"] = hit[0]["message_id"]
                 draft = call("save_draft", reply)
@@ -131,9 +170,12 @@ def main():
             else:
                 server.terminate()
         logs = server.communicate(timeout=10)[0]
-        report = checker.communicate(timeout=40)[0]
+        report = checker.communicate(timeout=60)[0]
         print(report)
-        assert checker.returncode == 0 and "drafts folder found" in report and "auto=works" in report
+        assert checker.returncode == 0 and "drafts folder found" in report
+        assert "main/INBOX: subject search works, done by the mail server" in report
+        assert "deaf/INBOX: subject search works, done by this gateway" in report
+        assert "deaf/INBOX: the mail server cannot search message text" in report
         assert '"tool": "save_draft"' in logs, logs
         assert "季度" not in logs and token not in logs and "收到" not in logs
         imap.select("Drafts", readonly=True)

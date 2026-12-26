@@ -20,15 +20,16 @@ IMAP is handled by [mcp-email-server](https://github.com/Wh1isper/mcp-email-serv
 needed to put it on the public internet for one person.
 
 > **Status: early.** Automated tests cover the login flow, the access rules, the installer and a real IMAP server
-> (Dovecot). It works with ChatGPT on a Plus account, but is not yet confirmed with a commercial mail provider. The
-> login page and token storage are this project's own code, built on the MCP SDK, and have had no independent audit.
+> (Dovecot). It works with ChatGPT on a Plus account. Login and listing are confirmed with Tencent Exmail; other
+> commercial providers are untested. The login page and token storage are this project's own code, built on the MCP
+> SDK, and have had no independent audit.
 
 ## What ChatGPT can do
 
 | Tool | Effect |
 | --- | --- |
 | `list_accounts` | Lists accounts and readable folders |
-| `search_messages` | Searches one folder, the inbox by default |
+| `search_messages` | Lists or searches one folder, the inbox by default, by date, subject, sender or text |
 | `read_message` | Reads one message without marking it as read |
 | `save_draft` | Saves a draft. You review and send it yourself |
 
@@ -46,7 +47,8 @@ draft permission only and no SMTP settings, so a bug in this layer still cannot 
 - **Little to steal.** OAuth tokens are stored as hashes. The mail password is stored on your server, readable only
   by the service user. Use a client-specific password so you can revoke it separately.
 - **Quiet logs.** The audit log records tool, folder, message ID and draft recipients. It never records subjects,
-  bodies or search text.
+  bodies or search text. Subjects and senders fetched for a search are kept in memory to speed up the next one, and
+  are not written to disk.
 
 What it does **not** protect against:
 
@@ -96,7 +98,7 @@ Afterwards, ask ChatGPT to list the inbox again. If that or the login fails, `su
 
 | Task | Command |
 | --- | --- |
-| Check mail login, drafts folder and Chinese search | `sudo mail-mcp-admin check` |
+| Check mail login, drafts folder and search | `sudo mail-mcp-admin check` |
 | Log out ChatGPT, or replace the connection after adding it again | `sudo mail-mcp-admin revoke` |
 | Limit readable folders | Edit `/etc/mail-mcp/config.toml`, then `sudo systemctl restart mail-mcp` |
 | Change the mail password | `sudo mail-mcp-admin setup-mailbox`, then `sudo systemctl restart mail-mcp` |
@@ -109,8 +111,11 @@ Afterwards, ask ChatGPT to list the inbox again. If that or the login fails, `su
 - Outlook.com and Microsoft 365 do not work, because they no longer accept passwords over IMAP.
 - In folders with more than 10,000 messages, a plain listing covers recent mail only. Ask for a period to go further
   back.
-- Some mail servers search Chinese text incorrectly. `setup-mailbox` and `check` report this, and ChatGPT is warned
-  when a search looks doubtful.
+- Some mail servers, Tencent Exmail among them, ignore the words of a search and return everything. The gateway
+  notices this and compares subjects and senders itself, from new to old. One call takes up to about 30 seconds and
+  covers a few hundred messages; ChatGPT is told how far it got and how to continue. Naming a period makes it much
+  faster. Searching message text is refused on such servers, because the answer would be wrong.
+- On any server, a search for non-English words that finds nothing is checked this way too, so it takes longer.
 - Each call starts the IMAP engine, which takes about two seconds and leaves no process running in between.
 
 ## Develop

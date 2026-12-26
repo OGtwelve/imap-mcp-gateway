@@ -4,7 +4,7 @@ import asyncio
 import itertools
 import os
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -25,45 +25,7 @@ def engine_env(home: Path) -> dict[str, str]:
 
 
 class Engine(Protocol):
-    huge_folders: set[tuple[str, str]]  # folders with more messages than the engine will sort
-
     async def call(self, tool: str, args: dict[str, Any]) -> dict[str, Any]: ...
-
-
-async def list_messages(engine: Engine, args: dict[str, Any]) -> dict[str, Any]:
-    """List one folder quickly, whatever its size."""
-    folder = (str(args.get("account_name")), str(args.get("mailbox")))
-    plain = not args.keys() & {"subject", "from_address", "text", "seen", "since", "before"}
-    # Without a filter the engine first indexes 1,000 full headers, which can outlast CALL_TIMEOUT on every call.
-    # Any filter skips that, and an empty subject matches everything.
-    args = {"subject": ""} | args
-    if not (plain and folder in engine.huge_folders):
-        try:
-            return await engine.call("list_emails_metadata", args)
-        except EngineError as e:
-            if "query_too_broad" not in str(e):
-                raise
-            if "since" in args:
-                raise EngineError("too many messages; choose a shorter period with since and before") from None
-        if plain:
-            engine.huge_folders.add(folder)
-    # The engine refuses to sort more than 10,000 messages, so go back only as far as this page needs.
-    end = datetime.fromisoformat(args["before"]) if "before" in args else datetime.now(UTC)
-    wanted = args.get("page", 1) * args.get("page_size", 10)
-    best = None
-    for days in (7, 90, 365, 1095):
-        since = (end - timedelta(days=days)).isoformat()
-        try:
-            best = await engine.call("list_emails_metadata", args | {"since": since}) | {"only_since": since}
-        except EngineError as e:
-            if "query_too_broad" not in str(e):
-                raise
-            break
-        if best["total"] >= wanted:
-            break
-    if best is None:
-        raise EngineError("too many messages; choose a shorter period with since and before")
-    return best
 
 
 class ImapEngine:
@@ -76,14 +38,14 @@ class ImapEngine:
             cwd=str(home),
         )
         self._slots = asyncio.Semaphore(2)
-        self.huge_folders: set[tuple[str, str]] = set()
 
     async def call(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
         if tool not in ENGINE_TOOLS:
             raise EngineError(f"engine tool not allowed: {tool}")
         async with self._slots:
+            result = None
             try:
-                async with asyncio.timeout(CALL_TIMEOUT):
+                async with asyncio.timeout(CALL_TIMEOUT) as limit:
                     # The engine logs search text to stderr. Drop it so mail content stays out of the journal.
                     with open(os.devnull, "w") as devnull:
                         async with stdio_client(self._params, devnull) as (read, write):
@@ -92,6 +54,15 @@ class ImapEngine:
                                 result = await session.call_tool(tool, args)
             except TimeoutError:
                 raise EngineError("the mail server did not answer in time") from None
+            except BaseExceptionGroup as e:
+                # An answer that arrives while the engine is being stopped makes the stdio client fail with its own
+                # error, which hides why it was stopped.
+                if asyncio.current_task().cancelling():
+                    raise asyncio.CancelledError from None
+                if limit.expired():
+                    raise EngineError("the mail server did not answer in time") from None
+                if result is None:
+                    raise EngineError("the mail engine stopped unexpectedly") from e
         if result.isError:
             text = " ".join(getattr(c, "text", "") for c in result.content).strip()
             raise EngineError(text[:300] or "the mail engine reported an error")
@@ -102,7 +73,6 @@ class FakeEngine:
     """Invented mail for connection tests. Never contacts a mail server."""
 
     def __init__(self) -> None:
-        self.huge_folders: set[tuple[str, str]] = set()
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.drafts: list[dict[str, Any]] = []
         self._ids = itertools.count(1)

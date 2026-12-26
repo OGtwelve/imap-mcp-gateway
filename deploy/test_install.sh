@@ -55,6 +55,20 @@ check "existing site still works" old
 saved=$(sha256sum /var/lib/mail-mcp/credentials.json)
 bash /src/install.sh install </dev/null > /tmp/again.log 2>&1 || { tail -20 /tmp/again.log; exit 1; }
 check "a second install keeps the login" "[[ \"\$(sha256sum /var/lib/mail-mcp/credentials.json)\" == '$saved' ]]"
+
+# An upgrade of a live server keeps the mailbox settings and the paired connection.
+sed -i 's/^engine = "fake"$/engine = "imap"/' /etc/mail-mcp/config.toml
+db() { python3 -c "import sqlite3,sys; c=sqlite3.connect('/var/lib/mail-mcp/auth.sqlite3'); print(c.execute(sys.argv[1]).fetchall()); c.commit()" "$1"; }
+db "INSERT INTO paired VALUES (1, 'kept-client')" >/dev/null
+install -d -m 700 -o mailmcp -g mailmcp /var/lib/mail-mcp/engine
+install -m 600 -o mailmcp -g mailmcp /tmp/again.log /var/lib/mail-mcp/engine/engine.sqlite3
+state() { sha256sum /etc/mail-mcp/config.toml /var/lib/mail-mcp/credentials.json /var/lib/mail-mcp/engine/*; stat -c '%U %a %n' /var/lib/mail-mcp/engine/*; }
+live=$(state)
+bash /src/install.sh install </dev/null > /tmp/upgrade.log 2>&1 || { tail -20 /tmp/upgrade.log; exit 1; }
+check "an upgrade keeps the mailbox settings" "[[ \"\$(state)\" == '$live' ]] && grep -q 'serves the real mailbox' /tmp/upgrade.log"
+check "an upgrade keeps the paired connection" "db 'SELECT client FROM paired' | grep -q kept-client"
+sed -i 's/^engine = "imap"$/engine = "fake"/' /etc/mail-mcp/config.toml
+
 echo wrong > /tmp/wrong
 fails setsid -w bash /src/install.sh go-live < /tmp/wrong > /tmp/live.log 2>&1
 check "a failed mailbox login keeps fake mail" "grep -q 'login failed' /tmp/live.log && grep -q '^engine = \"fake\"' /etc/mail-mcp/config.toml"
