@@ -6,7 +6,9 @@ import getpass
 import imaplib
 import json
 import re
+import secrets
 import shutil
+import smtplib
 import ssl
 import subprocess
 import sys
@@ -16,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from .config import Account, Config
 from .engine import EngineError, ImapEngine, engine_env
 from .search import MailSearch
+from .sending import MailSender, NotSent, Outbox
 
 
 def decode_folder(raw: str) -> str:
@@ -30,16 +33,16 @@ def decode_folder(raw: str) -> str:
     return re.sub(r"&([^-]*)-", part, raw)
 
 
-def parse_folders(rows: list) -> dict[str, bool]:
-    """Map each folder name to whether the server marks it as the Drafts folder."""
+def parse_folders(rows: list) -> dict[str, list[bytes]]:
+    """Map each folder name to the marks that the server gives it."""
     folders = {}
     for row in rows:
         if isinstance(row, bytes) and (m := re.match(rb'\(([^)]*)\) (?:"[^"]*"|NIL) "?(.*?)"?$', row)):
-            folders[decode_folder(m[2].decode("ascii", "replace"))] = b"\\drafts" in m[1].lower()
+            folders[decode_folder(m[2].decode("ascii", "replace"))] = m[1].lower().split()
     return folders
 
 
-def list_folders(account: Account, password: str) -> tuple[dict[str, bool], str]:
+def list_folders(account: Account, password: str) -> tuple[dict[str, list[bytes]], str]:
     """Return the folders and a report on how the inbox answers."""
     if account.imap_tls:
         client = imaplib.IMAP4_SSL(
@@ -72,14 +75,29 @@ def measure_inbox(client: imaplib.IMAP4) -> str:
     return "".join(report)
 
 
-def pick_drafts(account: Account, folders: dict[str, bool]) -> str | None:
-    """Some servers, such as Tencent Exmail, do not mark their Drafts folder, so fall back to common names."""
-    if account.drafts_folder:
-        return account.drafts_folder if account.drafts_folder in folders else None
-    marked = [name for name, drafts in folders.items() if drafts]
-    named = [name for name in folders if name.lower() in {"drafts", "draft", "草稿箱", "草稿夹", "草稿"}]
-    found = marked or named
+DRAFTS = (b"\\drafts", {"drafts", "draft", "草稿箱", "草稿夹", "草稿"})
+SENT = (b"\\sent", {"sent", "sent messages", "sent items", "sent mail", "已发送", "已发送邮件", "已发邮件"})
+
+
+def pick(configured: str, kind: tuple[bytes, set[str]], folders: dict[str, list[bytes]]) -> str | None:
+    """Some servers, such as Tencent Exmail, do not mark their special folders, so fall back to common names."""
+    if configured:
+        return configured if configured in folders else None
+    mark, names = kind
+    found = [n for n, marks in folders.items() if mark in marks] or [n for n in folders if n.lower() in names]
     return found[0] if len(found) == 1 else None
+
+
+def log_in_to_smtp(account: Account, password: str) -> None:
+    tls = ssl.create_default_context()
+    if account.smtp_tls and not account.smtp_starttls:
+        client = smtplib.SMTP_SSL(account.smtp_host, account.smtp_port, context=tls, timeout=15)
+    else:
+        client = smtplib.SMTP(account.smtp_host, account.smtp_port, timeout=15)
+    with client:
+        if account.smtp_starttls:
+            client.starttls(context=tls)
+        client.login(account.address, password)
 
 
 def _engine(config: Config, *args: str, stdin: str | None = None) -> dict:
@@ -109,26 +127,48 @@ def setup_mailbox(config: Config) -> None:
             print(f"  {'[readable]' if account.can_read(name) else '          '} {name}")
         for name in set(account.readable_folders or ()) - set(folders):
             print(f"  WARNING: readable folder {name!r} does not exist; copy the exact name from this list")
-        drafts = pick_drafts(account, folders)
+        drafts = pick(account.drafts_folder, DRAFTS, folders)
         if drafts is None:
             sys.exit(f"{account.name}: cannot tell which folder holds drafts; set drafts_folder in the config")
         print(f"  Drafts are saved in: {drafts}")
         print(f"  {speed}")
-        ready.append((account, password, drafts))
+        sent = None
+        if account.can_send:
+            try:
+                log_in_to_smtp(account, password)
+            except (OSError, smtplib.SMTPException) as e:
+                sys.exit(f"{account.name}: login to {account.smtp_host} for sending failed: {e}")
+            print(f"  Sending: login to {account.smtp_host} works. Allowed recipients: {', '.join(account.send_to)}")
+            if account.save_sent_copy:
+                sent = pick(account.sent_folder, SENT, folders)
+                if sent is None:
+                    sys.exit(f"{account.name}: cannot tell which folder holds sent mail; set sent_folder in the config")
+                print(f"  Copies of sent mail are saved in: {sent}")
+        ready.append((account, password, drafts, sent))
 
     shutil.rmtree(config.engine_home, ignore_errors=True)
     config.engine_home.mkdir(mode=0o700)
     _engine(config, "config", "init", "--database", str(config.engine_home / "engine.sqlite3"))
     revision = _find(_engine(config, "config", "policy"), "revision")
-    # The engine may save drafts to anyone. It has no send, delete or move grant and no SMTP settings.
+    # The engine may save drafts to anyone. It has no delete or move grant. Only accounts that the owner set up for
+    # sending get SMTP settings and a send grant. This program checks who may be written to, because the engine has
+    # only one list for drafts and sending.
     policy = ("--allowed-mutations", "draft", "--allowed-recipients", "*")
     _engine(config, "config", "update-policy", "--expected-revision", str(revision), *policy)
-    for account, password, drafts in ready:
+    for account, password, drafts, sent in ready:
         tls = "--imap-ssl" if account.imap_tls else "--no-imap-ssl"
+        grants, sending, passwords = "draft", [], password + "\n"
+        if account.can_send:
+            grants, passwords = "draft,send", passwords * 2
+            sending = ["--smtp-host", account.smtp_host, "--smtp-port", str(account.smtp_port)]
+            sending += ["--smtp-ssl" if account.smtp_tls and not account.smtp_starttls else "--no-smtp-ssl"]
+            sending += ["--smtp-starttls"] * account.smtp_starttls
+            sending += ["--sent-folder", sent] if sent else ["--no-save-to-sent"]
         _engine(
             config, "account", "add", account.name, "--email", account.address, "--full-name", account.address,
             "--imap-host", account.imap_host, "--imap-port", str(account.imap_port), "--imap-user", account.address,
-            tls, "--allowed-mutations", "draft", "--drafts-mailbox", drafts, "--password-stdin", stdin=password + "\n",
+            tls, "--allowed-mutations", grants, "--drafts-mailbox", drafts, *sending, "--password-stdin",
+            stdin=passwords,
         )  # fmt: skip
 
 
@@ -147,6 +187,50 @@ def check(config: Config) -> None:
     sys.exit(0 if ok else 1)
 
 
+def send_test(config: Config, address: str) -> None:
+    """Send an invented message the way ChatGPT would, and see what the mail server does with it."""
+    account = next((a for a in config.accounts.values() if a.can_send and a.may_send_to(address)), None)
+    if account is None:
+        sys.exit(f"{address} is not allowed; set smtp_host and add it to send_to in the config, then set up again")
+    sys.exit(0 if asyncio.run(_send_test(config, account, address)) else 1)
+
+
+async def _send_test(config: Config, account: Account, address: str, wait: float = 5) -> bool:
+    engine = ImapEngine(config.engine_home, config.search_encoding)
+    message = {
+        "to": [address],
+        "subject": f"测试邮件 Test message {secrets.token_hex(3)}",
+        "body": "这是 imap-mcp-gateway 发出的测试邮件。\nThis is a test message from imap-mcp-gateway.\n",
+    }
+    try:
+        result = await MailSender(engine, Outbox(config.state_dir)).send(account, message)
+    except NotSent as e:
+        print(f"{account.name}: not sent: {e}")
+        return False
+    print(f"{account.name}: {result['status']}, subject: {message['subject']}")
+    if "advice" in result:
+        print(f"  {result['advice']}")
+    if result["status"] != "sent" or not account.save_sent_copy:
+        return result["status"] == "sent"
+    folder = result["copy_saved_in"]
+    if folder is None:
+        print("  The copy for the folder with sent mail could NOT be saved. Check sent_folder in the config.")
+        return False
+    await asyncio.sleep(wait)  # some providers add a copy of their own
+    since = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    args = {"account_name": account.name, "mailbox": folder, "page_size": 25, "since": since}
+    try:
+        rows = (await MailSearch(engine)(args))["emails"]
+    except EngineError as e:
+        print(f"  Could not look into {folder}: {e}")
+        return False
+    copies = sum(r["subject"] == message["subject"] for r in rows)
+    print(f"  Copies in {folder}: {copies}")
+    if copies > 1:
+        print("  The mail server saves a copy by itself. Set save_sent_copy = false, then set up the mailbox again.")
+    return copies > 0
+
+
 async def _check(config: Config) -> bool:
     good = True
     search = MailSearch(ImapEngine(config.engine_home, config.search_encoding))
@@ -159,6 +243,13 @@ async def _check(config: Config) -> bool:
         except EngineError as e:
             good = False
             print(f"{account.name}: drafts folder FAILED: {e}")
+        if account.can_send:
+            try:
+                _engine(config, "account", "test", account.name, "outgoing")
+                print(f"{account.name}: login for sending works; nothing was sent")
+            except SystemExit as e:
+                good = False
+                print(f"{account.name}: login for sending FAILED: {e}")
         for folder in account.readable_folders or ("INBOX",):
             where = f"{account.name}/{folder}"
             base = {"account_name": account.name, "mailbox": folder}

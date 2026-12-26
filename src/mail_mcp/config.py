@@ -1,9 +1,14 @@
 """Owner-controlled configuration. Nothing here can be changed through MCP."""
 
+import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
+
+# "*", a domain, or an address. No other wildcards, so that a typo cannot allow more than it says.
+_RULE = re.compile(r"\*|(?:[^@\s,*]+@)?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 
 
 class ConfigError(ValueError):
@@ -19,6 +24,25 @@ class Account:
     imap_port: int = 993
     imap_tls: bool = True
     drafts_folder: str = ""
+    smtp_host: str = ""  # empty: this account cannot send
+    smtp_port: int = 465
+    smtp_tls: bool = True
+    send_to: tuple[str, ...] = ()  # addresses, domains, or "*" for anyone
+    send_limit: int = 20  # messages in 24 hours
+    save_sent_copy: bool = True
+    sent_folder: str = ""
+
+    @property
+    def can_send(self) -> bool:
+        return bool(self.smtp_host)
+
+    @property
+    def smtp_starttls(self) -> bool:
+        return self.smtp_tls and self.smtp_port == 587
+
+    def may_send_to(self, address: str) -> bool:
+        address = address.lower()
+        return any(rule in {"*", address, address.rpartition("@")[2]} for rule in self.send_to)
 
     def can_read(self, folder: str) -> bool:
         return self.readable_folders is None or folder in self.readable_folders
@@ -40,8 +64,39 @@ class Config:
         return self.state_dir / "engine"
 
     @property
+    def scopes(self) -> list[str]:
+        """What a login may grant. Sending is only on offer while an account is set up for it."""
+        send = ["mail.send"] if any(a.can_send for a in self.accounts.values()) else []
+        return ["mail.read", "mail.draft", *send]
+
+    @property
     def resource(self) -> str:
         return f"{self.public_url}/mcp"
+
+
+def _sending(name: str, item: dict[str, Any]) -> dict[str, Any]:
+    host, rules = item.get("smtp_host", ""), item.get("send_to", [])
+    if not isinstance(rules, list) or not all(isinstance(r, str) and _RULE.fullmatch(r) for r in rules):
+        raise ConfigError(f'accounts.{name}.send_to must list addresses, domains such as "example.com", or "*"')
+    if bool(host) != bool(rules):
+        raise ConfigError(f"accounts.{name}: sending needs both smtp_host and send_to")
+    tls, copy = item.get("smtp_tls", True), item.get("save_sent_copy", True)
+    if not isinstance(tls, bool) or not isinstance(copy, bool):
+        raise ConfigError(f"accounts.{name}: smtp_tls and save_sent_copy must be true or false")
+    if not tls and host not in {"localhost", "127.0.0.1"}:
+        raise ConfigError(f"accounts.{name}.smtp_tls can only be off for a local test server")
+    limit = item.get("send_limit", 20)
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+        raise ConfigError(f"accounts.{name}.send_limit must be a number of messages, at least 1")
+    return {
+        "smtp_host": host,
+        "smtp_port": int(item.get("smtp_port", 465)),
+        "smtp_tls": tls,
+        "send_to": tuple(r.lower() for r in rules),
+        "send_limit": limit,
+        "save_sent_copy": copy,
+        "sent_folder": item.get("sent_folder", ""),
+    }
 
 
 def load(path: str | Path) -> Config:
@@ -70,7 +125,9 @@ def load(path: str | Path) -> Config:
         if not tls and imap_host not in {"localhost", "127.0.0.1"}:
             raise ConfigError(f"accounts.{name}.imap_tls can only be off for a local test server")
         port, drafts = int(item.get("imap_port", 993)), item.get("drafts_folder", "")
-        accounts[name] = Account(name, item["address"], folders, imap_host, port, tls, drafts)
+        accounts[name] = Account(
+            name, item["address"], folders, imap_host, port, tls, drafts, **_sending(name, item)
+        )
     if not accounts:
         raise ConfigError("at least one account is required")
     encoding = raw.get("search_encoding", "auto")

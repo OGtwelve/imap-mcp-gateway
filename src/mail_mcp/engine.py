@@ -12,12 +12,14 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 # The only engine tools this process will ever call.
-ENGINE_TOOLS = frozenset({"list_mailboxes", "list_emails_metadata", "get_emails_content", "save_draft"})
+ENGINE_TOOLS = frozenset({"list_mailboxes", "list_emails_metadata", "get_emails_content", "save_draft", "send_email"})
 CALL_TIMEOUT = 50
 
 
 class EngineError(RuntimeError):
-    pass
+    def __init__(self, message: str, uncertain: bool = False):
+        super().__init__(message)
+        self.uncertain = uncertain  # the engine was cut off, so what it did is unknown
 
 
 def engine_env(home: Path) -> dict[str, str]:
@@ -53,16 +55,16 @@ class ImapEngine:
                                 await session.initialize()
                                 result = await session.call_tool(tool, args)
             except TimeoutError:
-                raise EngineError("the mail server did not answer in time") from None
+                raise EngineError("the mail server did not answer in time", uncertain=True) from None
             except BaseExceptionGroup as e:
                 # An answer that arrives while the engine is being stopped makes the stdio client fail with its own
                 # error, which hides why it was stopped.
                 if asyncio.current_task().cancelling():
                     raise asyncio.CancelledError from None
                 if limit.expired():
-                    raise EngineError("the mail server did not answer in time") from None
+                    raise EngineError("the mail server did not answer in time", uncertain=True) from None
                 if result is None:
-                    raise EngineError("the mail engine stopped unexpectedly") from e
+                    raise EngineError("the mail engine stopped unexpectedly", uncertain=True) from e
         if result.isError:
             text = " ".join(getattr(c, "text", "") for c in result.content).strip()
             raise EngineError(text[:300] or "the mail engine reported an error")
@@ -75,6 +77,7 @@ class FakeEngine:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.drafts: list[dict[str, Any]] = []
+        self.sent: list[dict[str, Any]] = []
         self._ids = itertools.count(1)
         rows = [
             (
@@ -113,6 +116,13 @@ class FakeEngine:
             draft = {**args, "email_id": str(next(self._ids)), "mailbox": "Drafts", "status": "saved"}
             self.drafts.append(draft)
             return {k: draft.get(k) for k in ("subject", "to", "cc", "email_id", "mailbox", "status")}
+        if tool == "send_email":
+            self.sent.append(args)
+            return {
+                "delivery": [{"status": "succeeded", "target": a, "detail": None} for a in recipients(args)],
+                "message_id": f"<sent-{len(self.sent)}@example.com>",
+                "sent_copy": {"status": "succeeded", "mailbox": "Sent", "detail": None},
+            }
         folder = args.get("mailbox") or "INBOX"
         mail = [m for m in self._mail if m["folder"] == folder]
         if tool == "get_emails_content":
@@ -126,6 +136,10 @@ class FakeEngine:
                 limit = datetime.fromisoformat(value)
                 mail = [m for m in mail if keep(datetime.fromisoformat(m["date"]), limit)]
         return {"mailbox": folder, "total": len(mail), "emails": [_without(m, "folder", "body") for m in mail]}
+
+
+def recipients(args: dict[str, Any]) -> list[str]:
+    return [*args["to"], *args.get("cc", [])]
 
 
 def _without(row: dict[str, Any], *keys: str) -> dict[str, Any]:

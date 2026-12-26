@@ -36,7 +36,11 @@ jobs:
         run: |
           sudo install -d -o "$USER" /opt/mail-mcp /var/lib/mail-mcp-e2e
           python3 -m venv /opt/mail-mcp/venv && /opt/mail-mcp/venv/bin/pip install -q '.[dev]'
-      - run: E2E_SYSTEMD=1 /opt/mail-mcp/venv/bin/python -W ignore tests/e2e_imap.py
+      - name: Reading under the sandbox, and sending
+        run: |
+          /opt/mail-mcp/venv/bin/python -W ignore tests/e2e_smtp.py > smtp.log 2>&1 & sending=$!
+          E2E_SYSTEMD=1 /opt/mail-mcp/venv/bin/python -W ignore tests/e2e_imap.py
+          wait $sending || failed=1; cat smtp.log; exit ${failed:-0}
 
   install:
     runs-on: ubuntu-24.04

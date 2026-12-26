@@ -1,7 +1,9 @@
+import smtplib
+
 import pytest
 
-from mail_mcp.config import Account, load
-from mail_mcp.mailbox import decode_folder, measure_inbox, parse_folders, pick_drafts, setup_mailbox
+from mail_mcp.config import load
+from mail_mcp.mailbox import DRAFTS, SENT, decode_folder, measure_inbox, parse_folders, pick, setup_mailbox
 
 ROWS = [
     rb'(\HasNoChildren) "/" "INBOX"',
@@ -10,10 +12,6 @@ ROWS = [
     rb'(\HasNoChildren) "/" "&UXZO1mWHTvZZOQ-/AI"',
     rb'(\HasNoChildren) NIL R&-D',
 ]
-
-
-def account(drafts=""):
-    return Account("main", "a@b.c", ("AI",), drafts_folder=drafts)
 
 
 def test_folder_names_are_decoded():
@@ -45,7 +43,7 @@ def test_a_stalled_inbox_is_reported_and_does_not_stop_setup():
 
 def test_marked_drafts_folder_wins_over_a_name():
     rows = [rb'(\Drafts) "/" "Entwurf"', rb'() "/" "Drafts"']
-    assert pick_drafts(account(), parse_folders(rows)) == "Entwurf"
+    assert pick("", DRAFTS, parse_folders(rows)) == "Entwurf"
 
 
 @pytest.mark.parametrize("rows,configured,expected", [
@@ -57,7 +55,7 @@ def test_marked_drafts_folder_wins_over_a_name():
     (ROWS, "Missing", None),
 ])
 def test_drafts_folder_choice(rows, configured, expected):
-    assert pick_drafts(account(configured), parse_folders(rows)) == expected
+    assert pick(configured, DRAFTS, parse_folders(rows)) == expected
 
 
 def test_a_failed_login_keeps_the_previous_mailbox(tmp_path, monkeypatch):
@@ -80,4 +78,51 @@ def test_a_failed_login_keeps_the_previous_mailbox(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="main: login failed: connection refused"):
         setup_mailbox(config)
     assert tried == [("new.example", 1993)]
+    assert (config.engine_home / "engine.sqlite3").read_text() == "previous settings"
+
+
+@pytest.mark.parametrize("rows,configured,expected", [
+    ([rb'() "/" "INBOX"', rb'() "/" "Sent Messages"', rb'() "/" "Drafts"'], "", "Sent Messages"),
+    ([rb'(\Sent) "/" "Gesendet"', rb'() "/" "Sent"'], "", "Gesendet"),
+    ([rb'(\Sent) "/" "Sent"', rb'() "/" "Sent Messages"'], "Sent Messages", "Sent Messages"),
+    ([rb'() "/" "Sent"', rb'() "/" "Sent Messages"'], "", None),
+])
+def test_sent_folder_choice(rows, configured, expected):
+    assert pick(configured, SENT, parse_folders(rows)) == expected
+
+
+def test_a_failed_login_for_sending_keeps_the_previous_mailbox(tmp_path, monkeypatch):
+    path = tmp_path / "config.toml"
+    path.write_text(
+        f'public_url = "https://m.example"\nstate_dir = "{tmp_path}"\nengine = "imap"\n'
+        '[accounts.main]\naddress = "a@b.c"\nimap_host = "i.example"\n'
+        'smtp_host = "s.example"\nsmtp_port = 587\nsend_to = ["*"]\n'
+    )
+    config = load(path)
+    config.engine_home.mkdir()
+    (config.engine_home / "engine.sqlite3").write_text("previous settings")
+    steps = []
+
+    class Client:
+        def __init__(self, host, port, **_):
+            steps.append((host, port))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_): ...
+
+        def starttls(self, context):
+            steps.append("encrypted" if context.check_hostname else "encrypted, name not checked")
+
+        def login(self, user, password):
+            steps.append((user, password))
+            raise smtplib.SMTPAuthenticationError(535, b"wrong password")
+
+    monkeypatch.setattr("smtplib.SMTP", Client)
+    monkeypatch.setattr("getpass.getpass", lambda _: "secret")
+    monkeypatch.setattr("mail_mcp.mailbox.list_folders", lambda *_: ({"INBOX": [], "Drafts": []}, "INBOX: 0"))
+    with pytest.raises(SystemExit, match="login to s.example for sending failed"):
+        setup_mailbox(config)
+    assert steps == [("s.example", 587), "encrypted", ("a@b.c", "secret")]
     assert (config.engine_home / "engine.sqlite3").read_text() == "previous settings"

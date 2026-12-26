@@ -5,7 +5,7 @@
 [简体中文](README.zh-CN.md)
 
 Let ChatGPT, including [dots](https://learn.chatgpt.com/docs/dots), work with any IMAP mailbox, through your own
-server, without giving it a way to send or delete mail.
+server. It cannot delete mail, and it can send only if you turn that on and list who it may write to.
 
 Useful for mail hosts that have no ChatGPT plugin, such as Tencent Exmail (WeCom mail), QQ Mail, NetEase 163 or a
 self-hosted server.
@@ -13,7 +13,7 @@ self-hosted server.
 ```
 ChatGPT ──HTTPS + OAuth──> nginx ──> mail-mcp ──> mcp-email-server ──IMAP──> your mailbox
                                        │
-                 4 tools · login page · optional folder limit · audit log
+                 mail tools · login page · folder and recipient limits · audit log
 ```
 
 IMAP is handled by [mcp-email-server](https://github.com/Wh1isper/mcp-email-server). This project adds what is
@@ -31,7 +31,7 @@ Early, but in use with Tencent Exmail and a ChatGPT Plus account. As of December
 | Save a draft | Works in tests with Dovecot. With Tencent Exmail, only finding the drafts folder is confirmed |
 | Other mail providers | Should work over standard IMAP, but untested. See [Mail servers](#mail-servers) |
 | Hear about new mail | Ask your dot to check every hour. Instant notifications [do not work yet](#new-mail) |
-| Send mail | Not built. SMTP is neither configured nor tested. You send the drafts yourself |
+| [Send mail](#send-mail) | Off by default. Works in tests with a simulated mail server, not yet tried with a real provider |
 | Delete or move mail, fetch attachments | Not offered |
 
 Automated tests cover the login flow, the access rules, the installer and a real IMAP server (Dovecot). The login page
@@ -45,8 +45,9 @@ and token storage are this project's own code, built on the MCP SDK, and have ha
 | `search_messages` | Lists or searches one folder, the inbox by default, by date, subject, sender or text |
 | `read_message` | Reads one message without marking it as read |
 | `save_draft` | Saves a draft. You review and send it yourself |
+| `send_message` | Sends a message at once. Exists only if you [turn it on](#send-mail) |
 
-There is no tool to send, delete or move mail, or to fetch attachments. The IMAP engine is also configured with
+There is no tool to delete or move mail, or to fetch attachments. Unless you turn on sending, the mail engine has
 draft permission only and no SMTP settings, so a bug in this layer still cannot send or delete.
 
 ## Safety model
@@ -59,16 +60,17 @@ draft permission only and no SMTP settings, so a bug in this layer still cannot 
   through a link you did not start yourself.
 - **Little to steal.** OAuth tokens are stored as hashes. The mail password is stored on your server, readable only
   by the service user. Use a client-specific password so you can revoke it separately.
-- **Quiet logs.** The audit log records tool, folder, message ID and draft recipients. It never records subjects,
-  bodies or search text. Subjects and senders fetched for a search are kept in memory to speed up the next one, and
-  are not written to disk.
+- **Quiet logs.** The audit log records tool, folder, message ID and the recipients of drafts and sent mail. It never
+  records subjects, bodies or search text. Subjects and senders fetched for a search are kept in memory to speed up
+  the next one, and are not written to disk.
 
 What it does **not** protect against:
 
 - **Everything ChatGPT reads is sent to OpenAI.** On personal plans, check "Improve the model for everyone" first.
 - **Prompt injection.** A message can contain instructions aimed at the model. This server limits what it can do
   *here*, not what ChatGPT can do with its other tools. If your inbox receives sign-in codes or password resets,
-  consider a folder limit.
+  consider a folder limit. If you turn on sending, such a message could also make ChatGPT write to someone on your
+  list, so keep the list short.
 
 ## Install
 
@@ -124,8 +126,8 @@ imap_port = 993
 # readable_folders = ["INBOX"]   # leave out to allow every folder
 ```
 
-The port must be encrypted from the start (TLS), which is normally 993. Port 143 with STARTTLS is not supported. There
-are no SMTP settings, because the gateway cannot send.
+The port must be encrypted from the start (TLS), which is normally 993. Port 143 with STARTTLS is not supported. The
+settings for sending are under [Send mail](#send-mail).
 
 ### Change the server, port or mailbox
 
@@ -145,27 +147,67 @@ again. ChatGPT sees all of them and can be told which to use.
 
 ### Common providers
 
-All of these answered on port 993 with a valid certificate in December 2026. Only Tencent Exmail has been used with a
-real mailbox. If you try another one, please open an issue with the output of `check`.
+All of these answered with a valid certificate in December 2026. The port is 993 for reading and 465 for sending,
+unless the table says otherwise. Only Tencent Exmail has been used with a real mailbox. If you try another one, please
+open an issue with the output of `check`.
 
-| Provider | `imap_host` | Password to enter |
-| --- | --- | --- |
-| Tencent Exmail (WeCom mail) | `imap.exmail.qq.com` | Client-specific password if secure login is on. An administrator may have to allow IMAP |
-| QQ Mail | `imap.qq.com` | [Authorization code](https://service.mail.qq.com/detail?search=imap), after turning on IMAP |
-| NetEase 163, 126 | `imap.163.com`, `imap.126.com` | [Authorization code](https://help.mail.163.com/searchFAQ.do?m=search&word=%E6%8E%88%E6%9D%83%E7%A0%81), after turning on IMAP |
-| Alibaba Mail | `imap.qiye.aliyun.com` | [Client password](https://help.aliyun.com/zh/document_detail/36576.html). An administrator has to allow mail clients |
-| Feishu Mail | `imap.feishu.cn` | [Dedicated password](https://www.feishu.cn/hc/en-US/articles/902478147400-log-in-to-feishu-mail-through-a-third-party-email-client) from the desktop app. An administrator has to allow mail clients |
-| Gmail | `imap.gmail.com` | [App password](https://support.google.com/mail/answer/185833), which needs 2-Step Verification |
-| iCloud Mail | `imap.mail.me.com` | [App-specific password](https://support.apple.com/en-us/102525). Apple may expect only the part before the @ as the login name, which is not supported yet |
-| Outlook.com, Microsoft 365 | Not supported | They no longer accept passwords over IMAP |
+| Provider | `imap_host` | `smtp_host` | Password to enter |
+| --- | --- | --- | --- |
+| Tencent Exmail (WeCom mail) | `imap.exmail.qq.com` | `smtp.exmail.qq.com` | Client-specific password if secure login is on. An administrator may have to allow IMAP |
+| QQ Mail | `imap.qq.com` | `smtp.qq.com` | [Authorization code](https://service.mail.qq.com/detail?search=imap), after turning on IMAP |
+| NetEase 163, 126 | `imap.163.com`, `imap.126.com` | `smtp.163.com`, `smtp.126.com` | [Authorization code](https://help.mail.163.com/searchFAQ.do?m=search&word=%E6%8E%88%E6%9D%83%E7%A0%81), after turning on IMAP |
+| Alibaba Mail | `imap.qiye.aliyun.com` | `smtp.qiye.aliyun.com` | [Client password](https://help.aliyun.com/zh/document_detail/36576.html). An administrator has to allow mail clients |
+| Feishu Mail | `imap.feishu.cn` | `smtp.feishu.cn` | [Dedicated password](https://www.feishu.cn/hc/en-US/articles/902478147400-log-in-to-feishu-mail-through-a-third-party-email-client) from the desktop app. An administrator has to allow mail clients |
+| Gmail | `imap.gmail.com` | `smtp.gmail.com` | [App password](https://support.google.com/mail/answer/185833), which needs 2-Step Verification |
+| iCloud Mail | `imap.mail.me.com` | `smtp.mail.me.com`, port 587 | [App-specific password](https://support.apple.com/en-us/102525). Apple may expect only the part before the @ as the login name, which is not supported yet |
+| Outlook.com, Microsoft 365 | Not supported | Not supported | They no longer accept passwords over IMAP |
 
 For a self-hosted server, use its own name. Its certificate must be valid.
+
+## Send mail
+
+Off by default. When it is on, ChatGPT can send plain-text messages and replies in your name, without you pressing
+send. To turn it on:
+
+1. Add these lines to the mailbox in `/etc/mail-mcp/config.toml`, for example under `[accounts.main]`:
+
+   ```toml
+   smtp_host = "smtp.example.com"
+   smtp_port = 465                  # or 587 for STARTTLS
+   send_to = ["colleague@example.com", "example.net"]
+   # send_limit = 20                # messages in 24 hours
+   # sent_folder = "Sent Messages"  # only if setup-mailbox cannot find it
+   # save_sent_copy = false         # only if every sent message shows up twice
+   ```
+
+   `send_to` takes addresses and whole domains. `"*"` allows anyone, which is not recommended.
+2. Run `sudo mail-mcp-admin setup-mailbox`. It also logs in to the SMTP server, with the same password, and sends
+   nothing. Then run `sudo systemctl restart mail-mcp`.
+3. Run `sudo mail-mcp-admin test-send colleague@example.com`. This sends a real test message, and checks that one copy
+   is in the folder for sent mail.
+4. Run `sudo mail-mcp-admin revoke`, then connect again in ChatGPT and log in. The login page names everyone ChatGPT
+   may write to. A login from before you turned on sending cannot send. If the tool `send_message` does not appear,
+   select **Refresh** on the connection.
+
+The gateway enforces these rules, whatever ChatGPT asks for:
+
+- Only recipients in `send_to`. For anyone else, ChatGPT is told to save a draft.
+- At most `send_limit` messages in 24 hours, and never the same message twice within an hour.
+- Plain text only: no attachments, no hidden copies, no other sender name and no other reply address.
+- If the connection breaks at the wrong moment, ChatGPT is told that the result is unknown and not to send again.
+
+The gateway cannot tell whether you asked for a message. That is up to ChatGPT, which may or may not ask you first. If
+you want to approve every message, leave sending off and send the drafts yourself.
+
+To add or remove a recipient, edit `send_to` and restart. To turn sending off, remove `smtp_host` and `send_to`, then
+repeat step 2.
 
 ## Operate
 
 | Task | Command |
 | --- | --- |
-| Check mail login, drafts folder and search | `sudo mail-mcp-admin check` |
+| Check mail login, drafts folder and search, and the login for sending | `sudo mail-mcp-admin check` |
+| Send a test message | `sudo mail-mcp-admin test-send <address>` |
 | Change the mail server, port, mailbox or password | See [Mail servers](#change-the-server-port-or-mailbox) |
 | Log out ChatGPT, or replace the connection after adding it again | `sudo mail-mcp-admin revoke` |
 | Limit readable folders | Edit `/etc/mail-mcp/config.toml`, then `sudo systemctl restart mail-mcp` |
@@ -229,7 +271,8 @@ uv venv && uv pip install -e '.[dev]'
 .venv/bin/python -m pytest -q
 ```
 
-`tests/e2e_imap.py` runs against a local Dovecot, and `deploy/test_install.sh` tests the installer in a container.
+`tests/e2e_imap.py` and `tests/e2e_smtp.py` run against a local Dovecot, and `deploy/test_install.sh` tests the
+installer in a container.
 The commands are in [ci.yml](.github/workflows/ci.yml).
 
 MIT licensed. Not affiliated with OpenAI or Tencent.

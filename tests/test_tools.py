@@ -23,7 +23,9 @@ def test_exact_tool_list_and_annotations(h, token):
     assert {n for n, t in tools.items() if t["annotations"]["readOnlyHint"]} == set(tools) - {"save_draft"}
 
 
-@pytest.mark.parametrize("name", ["delete_emails", "email_command", "send_email", "send_draft", "get_emails_content"])
+@pytest.mark.parametrize("name", [
+    "delete_emails", "email_command", "send_email", "send_message", "send_draft", "forward_email", "get_emails_content",
+])
 def test_engine_tools_cannot_be_called_by_name(h, token, name):
     assert h.tool(name, {"account_name": "main"}, token)["isError"]
     assert h.engine.calls == []
@@ -133,7 +135,8 @@ def test_audit_has_no_subject_or_body(h, token, caplog):
 
 @pytest.mark.parametrize("make", [FakeEngine, lambda: ImapEngine("/nonexistent")])
 def test_engine_wrapper_refuses_other_tools(make):
-    assert ENGINE_TOOLS == {"list_mailboxes", "list_emails_metadata", "get_emails_content", "save_draft"}
+    reading = {"list_mailboxes", "list_emails_metadata", "get_emails_content"}
+    assert ENGINE_TOOLS == reading | {"save_draft", "send_email"}
     with pytest.raises(EngineError):
         asyncio.run(make().call("delete_emails", {}))
 

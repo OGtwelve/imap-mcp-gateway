@@ -33,7 +33,6 @@ from mcp.server.auth.provider import (
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyUrl
 
-SCOPES = ["mail.read", "mail.draft"]
 SUBJECT = "owner"
 LOGIN_TTL = 600
 CODE_TTL = 120
@@ -84,7 +83,7 @@ def create_credentials(path: Path, password: str) -> dict[str, str]:
 # --- OAuth client --------------------------------------------------------------------------------
 
 
-def chatgpt_client(client_id: str) -> OAuthClientInformationFull | None:
+def chatgpt_client(client_id: str, scopes: list[str]) -> OAuthClientInformationFull | None:
     """Describe the ChatGPT connection named by client_id, which may only use its own callback."""
     match = _CLIENT_ID.fullmatch(client_id)
     if match is None:
@@ -95,7 +94,7 @@ def chatgpt_client(client_id: str) -> OAuthClientInformationFull | None:
         redirect_uris=[AnyUrl(f"https://chatgpt.com/connector/oauth/{match[1]}")],
         token_endpoint_auth_method="none",  # noqa: S106
         grant_types=["authorization_code", "refresh_token"],
-        scope=" ".join(SCOPES),
+        scope=" ".join(scopes),
     )
 
 
@@ -118,10 +117,18 @@ class LoginRefused(Exception):
 
 
 class OwnerProvider:
-    def __init__(self, state_dir: Path, resource: str, login_url: str, clock: Callable[[], float] = time.time):
+    def __init__(
+        self,
+        state_dir: Path,
+        resource: str,
+        login_url: str,
+        scopes: list[str],
+        clock: Callable[[], float] = time.time,
+    ):
         self._secrets = json.loads((state_dir / "credentials.json").read_text())
         self._resource = resource
         self._login_url = login_url
+        self._scopes = scopes
         self._now = clock
         self._failures: list[float] = []
         path = state_dir / "auth.sqlite3"
@@ -169,6 +176,11 @@ class OwnerProvider:
         row = self._get("login", request_id)
         return row is not None and self._accepts(row["client"])
 
+    def requested(self, request_id: str) -> list[str]:
+        """What a pending login would grant."""
+        row = self._get("login", request_id)
+        return AuthorizationParams.model_validate_json(row["body"]).scopes or [] if row else []
+
     def login(self, request_id: str, password: str, code: str) -> str:
         """Check the owner's credentials and return the ChatGPT callback URL."""
         now = self._now()
@@ -206,7 +218,7 @@ class OwnerProvider:
     # OAuthAuthorizationServerProvider
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
-        return chatgpt_client(client_id) if self._accepts(client_id) else None
+        return chatgpt_client(client_id, self._scopes) if self._accepts(client_id) else None
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         raise NotImplementedError("dynamic client registration is disabled")
@@ -214,7 +226,7 @@ class OwnerProvider:
     async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
         if (params.resource or "").rstrip("/") != self._resource:
             raise AuthorizeError("invalid_request", "resource must be this MCP server")
-        params = params.model_copy(update={"resource": self._resource, "scopes": params.scopes or SCOPES})
+        params = params.model_copy(update={"resource": self._resource, "scopes": params.scopes or self._scopes})
         return f"{self._login_url}?req={self._put('login', '', client.client_id, params.model_dump_json(), LOGIN_TTL)}"
 
     async def load_authorization_code(

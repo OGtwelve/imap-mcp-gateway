@@ -2,14 +2,14 @@
 
 [English](README.md)
 
-让 ChatGPT(包括 [dots](https://learn.chatgpt.com/docs/dots))通过你自己的服务器使用任意 IMAP 邮箱,但不给它发送或删除邮件的能力。
+让 ChatGPT(包括 [dots](https://learn.chatgpt.com/docs/dots))通过你自己的服务器使用任意 IMAP 邮箱。它删不了邮件;只有你主动开启并列出收件人之后,它才能发信。
 
 适合没有 ChatGPT 官方插件的邮箱,例如企业微信邮箱(腾讯企业邮)、QQ 邮箱、网易 163 或自建邮箱。
 
 ```
 ChatGPT ──HTTPS + OAuth──> nginx ──> mail-mcp ──> mcp-email-server ──IMAP──> 你的邮箱
                                        │
-                    4 个工具 · 登录页 · 可选的文件夹限制 · 审计日志
+                    邮件工具 · 登录页 · 文件夹和收件人限制 · 审计日志
 ```
 
 IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 处理。本项目补上的是:把它安全地放到公网上,只给你一个人用。
@@ -26,7 +26,7 @@ IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 
 | 保存草稿 | 用 Dovecot 测试通过;腾讯企业邮上只确认了能找到草稿箱 |
 | 其他邮箱 | 走标准 IMAP,应该可用,但还没测过,见[更换邮箱服务器](#更换邮箱服务器) |
 | 得知有新邮件 | 让 dot 每小时检查一次;实时通知[还不可用](#新邮件) |
-| 发送邮件 | 还没做,没有配置也没有测试过 SMTP;草稿由你自己发送 |
+| [发送邮件](#发送邮件) | 默认关闭。用模拟的邮件服务器测试通过,还没在真实邮箱上试过 |
 | 删除、移动邮件,下载附件 | 不提供 |
 
 自动测试覆盖了登录流程、访问规则、安装脚本和真实的 IMAP 服务器(Dovecot)。登录页和令牌存储是本项目基于 MCP SDK 自己写的,没有经过独立审计。
@@ -39,8 +39,9 @@ IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 
 | `search_messages` | 按日期、主题、发件人或正文列出或搜索一个文件夹,默认是收件箱 |
 | `read_message` | 读一封信,不会标为已读 |
 | `save_draft` | 保存草稿,由你自己检查并发送 |
+| `send_message` | 直接发出一封邮件,[开启发信](#发送邮件)后才有 |
 
-没有发送、删除、移动邮件或下载附件的工具。IMAP 引擎本身也只有存草稿的权限,没有配置发信服务器,所以这一层即使有漏洞,也发不出、删不掉邮件。
+没有删除、移动邮件或下载附件的工具。没开启发信时,邮件引擎本身也只有存草稿的权限,没有配置发信服务器,所以这一层即使有漏洞,也发不出、删不掉邮件。
 
 ## 安全设计
 
@@ -48,12 +49,12 @@ IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 
 - **只认一个人。** 登录需要密码加动态码。
 - **只认一个连接。** 只有 ChatGPT 能申请访问,你第一次登录成功的那个 ChatGPT 连接会成为唯一被接受的连接,别人把自己的 ChatGPT 指向你的服务器会被拒绝。首次登录之前,不要在不是你自己发起的链接里登录。
 - **可偷的东西少。** OAuth 令牌只存哈希。邮箱密码存在你的服务器上,只有服务用户能读。请使用客户端专用密码,方便单独作废。
-- **日志不含内容。** 审计日志只记工具、文件夹、邮件编号和草稿收件人,不记主题、正文和搜索词。搜索时取回的主题和发件人只留在内存里,供下次搜索加速,不写入磁盘。
+- **日志不含内容。** 审计日志只记工具、文件夹、邮件编号,以及草稿和已发邮件的收件人,不记主题、正文和搜索词。搜索时取回的主题和发件人只留在内存里,供下次搜索加速,不写入磁盘。
 
 它**防不住**的:
 
 - **ChatGPT 读到的内容都会发给 OpenAI。** 个人套餐请先检查 "Improve the model for everyone" 开关。
-- **提示词注入。** 邮件里可能藏着写给模型的指令。本项目只能限制它在**这里**能做什么,管不了 ChatGPT 的其他工具。如果收件箱会收到登录验证码或重置密码的邮件,建议限制文件夹。
+- **提示词注入。** 邮件里可能藏着写给模型的指令。本项目只能限制它在**这里**能做什么,管不了 ChatGPT 的其他工具。如果收件箱会收到登录验证码或重置密码的邮件,建议限制文件夹。开启发信后,这种邮件还可能让 ChatGPT 写信给名单里的人,所以名单要尽量短。
 
 ## 安装
 
@@ -104,7 +105,7 @@ imap_port = 993
 # readable_folders = ["INBOX"]   # 不写就是所有文件夹都可读
 ```
 
-端口必须一开始就加密(TLS),一般是 993,不支持 143 端口的 STARTTLS。没有 SMTP 设置,因为网关不能发信。
+端口必须一开始就加密(TLS),一般是 993,不支持 143 端口的 STARTTLS。发信的设置见[发送邮件](#发送邮件)。
 
 ### 改服务器、端口或邮箱
 
@@ -121,26 +122,58 @@ ChatGPT 的连接不受影响,不用重新添加。重新运行 `install.sh inst
 
 ### 常见邮箱
 
-下面这些地址在 2026 年 12 月都能通过 993 端口连上,证书有效。真正用真实邮箱跑过的只有腾讯企业邮。试过其他邮箱的话,欢迎提 issue 附上 `check` 的输出。
+下面这些地址在 2026 年 12 月都能连上,证书有效,除非表里另有说明,收信用 993 端口,发信用 465 端口。真正用真实邮箱跑过的只有腾讯企业邮。试过其他邮箱的话,欢迎提 issue 附上 `check` 的输出。
 
-| 邮箱 | `imap_host` | 填什么密码 |
-| --- | --- | --- |
-| 腾讯企业邮(企业微信邮箱) | `imap.exmail.qq.com` | 开了安全登录的用客户端专用密码;可能要管理员先放行 IMAP |
-| QQ 邮箱 | `imap.qq.com` | 开启 IMAP 后生成的[授权码](https://service.mail.qq.com/detail?search=imap) |
-| 网易 163、126 | `imap.163.com`、`imap.126.com` | 开启 IMAP 后生成的[授权码](https://help.mail.163.com/searchFAQ.do?m=search&word=%E6%8E%88%E6%9D%83%E7%A0%81) |
-| 阿里邮箱 | `imap.qiye.aliyun.com` | [客户端安全密码](https://help.aliyun.com/zh/document_detail/36576.html);要管理员先放行客户端登录 |
-| 飞书邮箱 | `imap.feishu.cn` | 在桌面端生成的[专用密码](https://www.feishu.cn/hc/zh-CN/articles/902478147400);要管理员先放行客户端登录 |
-| Gmail | `imap.gmail.com` | [应用专用密码](https://support.google.com/mail/answer/185833),需要先开两步验证;中国大陆的服务器一般连不上 |
-| iCloud 邮箱 | `imap.mail.me.com` | [App 专用密码](https://support.apple.com/zh-cn/102525);苹果可能只认 @ 前面的部分作登录名,目前不支持 |
-| Outlook.com、Microsoft 365 | 不支持 | 它们的 IMAP 已不接受密码登录 |
+| 邮箱 | `imap_host` | `smtp_host` | 填什么密码 |
+| --- | --- | --- | --- |
+| 腾讯企业邮(企业微信邮箱) | `imap.exmail.qq.com` | `smtp.exmail.qq.com` | 开了安全登录的用客户端专用密码;可能要管理员先放行 IMAP |
+| QQ 邮箱 | `imap.qq.com` | `smtp.qq.com` | 开启 IMAP 后生成的[授权码](https://service.mail.qq.com/detail?search=imap) |
+| 网易 163、126 | `imap.163.com`、`imap.126.com` | `smtp.163.com`、`smtp.126.com` | 开启 IMAP 后生成的[授权码](https://help.mail.163.com/searchFAQ.do?m=search&word=%E6%8E%88%E6%9D%83%E7%A0%81) |
+| 阿里邮箱 | `imap.qiye.aliyun.com` | `smtp.qiye.aliyun.com` | [客户端安全密码](https://help.aliyun.com/zh/document_detail/36576.html);要管理员先放行客户端登录 |
+| 飞书邮箱 | `imap.feishu.cn` | `smtp.feishu.cn` | 在桌面端生成的[专用密码](https://www.feishu.cn/hc/zh-CN/articles/902478147400);要管理员先放行客户端登录 |
+| Gmail | `imap.gmail.com` | `smtp.gmail.com` | [应用专用密码](https://support.google.com/mail/answer/185833),需要先开两步验证;中国大陆的服务器一般连不上 |
+| iCloud 邮箱 | `imap.mail.me.com` | `smtp.mail.me.com`,端口 587 | [App 专用密码](https://support.apple.com/zh-cn/102525);苹果可能只认 @ 前面的部分作登录名,目前不支持 |
+| Outlook.com、Microsoft 365 | 不支持 | 不支持 | 它们的 IMAP 已不接受密码登录 |
 
 自建邮箱填自己的服务器地址,证书必须有效。
+
+## 发送邮件
+
+默认关闭。开启后,ChatGPT 可以用你的名义发送纯文本邮件和回复,不需要你点发送。开启步骤:
+
+1. 在 `/etc/mail-mcp/config.toml` 里对应的邮箱下面(例如 `[accounts.main]`)加上:
+
+   ```toml
+   smtp_host = "smtp.example.com"
+   smtp_port = 465                  # STARTTLS 用 587
+   send_to = ["colleague@example.com", "example.net"]
+   # send_limit = 20                # 24 小时内最多几封
+   # sent_folder = "Sent Messages"  # setup-mailbox 找不到已发送文件夹时才需要
+   # save_sent_copy = false         # 每封已发邮件都出现两份时才需要
+   ```
+
+   `send_to` 可以写邮箱地址,也可以写整个域名。`"*"` 表示任何人,不建议用。
+2. 运行 `sudo mail-mcp-admin setup-mailbox`。它会用同一个密码再登录一次发信服务器,不会发出邮件。然后运行 `sudo systemctl restart mail-mcp`。
+3. 运行 `sudo mail-mcp-admin test-send colleague@example.com`。这会真的发一封测试邮件,并检查已发送文件夹里是不是正好一份。
+4. 运行 `sudo mail-mcp-admin revoke`,再到 ChatGPT 里重新连接并登录。登录页会列出 ChatGPT 能写信给谁。开启发信之前的登录不能发信。如果没看到 `send_message` 工具,在连接页点 **Refresh**。
+
+不管 ChatGPT 怎么要求,网关都会执行这些规则:
+
+- 只能发给 `send_to` 里的人,其他人会让 ChatGPT 改存草稿。
+- 24 小时内最多 `send_limit` 封,一小时内不会重复发同一封。
+- 只发纯文本:没有附件和密送,不能改发件人名字和回复地址。
+- 如果连接恰好在关键时刻断开,会告诉 ChatGPT 结果不确定、不要重发。
+
+网关无法判断某封邮件是不是你要求发的,这取决于 ChatGPT,它不一定会先问你。想逐封确认的话,就不要开启发信,自己发送草稿。
+
+增减收件人:改 `send_to` 后重启。关闭发信:删掉 `smtp_host` 和 `send_to`,再做一次第 2 步。
 
 ## 日常操作
 
 | 目的 | 命令 |
 | --- | --- |
-| 检查邮箱登录、草稿箱和搜索 | `sudo mail-mcp-admin check` |
+| 检查邮箱登录、草稿箱、搜索和发信登录 | `sudo mail-mcp-admin check` |
+| 发一封测试邮件 | `sudo mail-mcp-admin test-send <地址>` |
 | 更换邮箱服务器、端口、邮箱或密码 | 见[改服务器、端口或邮箱](#改服务器端口或邮箱) |
 | 让 ChatGPT 退出登录,或重新添加后换成新连接 | `sudo mail-mcp-admin revoke` |
 | 限制可读文件夹 | 编辑 `/etc/mail-mcp/config.toml`,再 `sudo systemctl restart mail-mcp` |

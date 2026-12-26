@@ -11,15 +11,20 @@ from .auth import OwnerProvider, create_credentials
 from .config import load
 from .engine import FakeEngine, ImapEngine
 from .events import Poster, Store, send_test_events
-from .mailbox import check, setup_mailbox
+from .mailbox import check, send_test, setup_mailbox
 from .server import build_app
+
+COMMANDS = ["init", "setup-mailbox", "check", "serve", "revoke", "test-event", "test-send"]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="mail-mcp")
-    parser.add_argument("command", choices=["init", "setup-mailbox", "check", "serve", "revoke", "test-event"])
+    parser.add_argument("command", choices=COMMANDS)
+    parser.add_argument("address", nargs="?", help="for test-send: who receives the test message")
     parser.add_argument("--config", default="/etc/mail-mcp/config.toml")
     args = parser.parse_args()
+    if (args.command == "test-send") != bool(args.address):
+        parser.error("test-send needs an address, and the other commands take none")
     os.umask(0o077)
     config = load(args.config)
 
@@ -44,6 +49,8 @@ def main() -> None:
     if args.command == "check":
         return check(config)
 
+    if args.command == "test-send":
+        return send_test(config, args.address)
     if args.command == "test-event":
         results = asyncio.run(send_test_events(Store(config.state_dir), Poster()))
         for host, outcome in results:
@@ -52,7 +59,7 @@ def main() -> None:
             print("Nothing to notify: ChatGPT has not subscribed yet.")
         sys.exit(0 if results and all(o.startswith("accepted") for _, o in results) else 1)
 
-    provider = OwnerProvider(config.state_dir, config.resource, f"{config.public_url}/login")
+    provider = OwnerProvider(config.state_dir, config.resource, f"{config.public_url}/login", config.scopes)
     if args.command == "revoke":
         provider.revoke_all()
         Store(config.state_dir).clear()
