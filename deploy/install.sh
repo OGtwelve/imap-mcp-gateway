@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: sudo DOMAIN=mail.example.com MAILBOX=you@example.com IMAP_HOST=imap.example.com \
 #          bash install.sh {preflight|install|go-live|uninstall}
+# IMAP_PORT is optional (993). An existing /etc/mail-mcp/config.toml is kept as it is.
 # Adds: user mailmcp, /opt/mail-mcp, /etc/mail-mcp, /var/lib/mail-mcp, one systemd unit, one nginx site.
 # Never edits existing sites or services.
 set -Eeuo pipefail
@@ -8,6 +9,7 @@ set -Eeuo pipefail
 DOMAIN=${DOMAIN:-}
 MAILBOX=${MAILBOX:-}
 IMAP_HOST=${IMAP_HOST:-}
+IMAP_PORT=${IMAP_PORT:-993}                            # must be encrypted from the start (TLS)
 SERVER_IP=${SERVER_IP:-}                               # optional: checked against the DNS record
 PIP_INDEX=${PIP_INDEX:-https://pypi.org/simple/}       # packages are hash-locked, so a mirror is fine
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -19,7 +21,8 @@ export NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive
 say() { printf '\n== %s\n' "$*"; }
 trap 'echo "STOPPED: line $LINENO failed: $BASH_COMMAND" >&2' ERR
 die() { printf '\nSTOPPED: %s\n' "$*" >&2; exit 1; }
-render() { sed -e "s/@DOMAIN@/$DOMAIN/g" -e "s/@MAILBOX@/$MAILBOX/g" -e "s/@IMAP_HOST@/$IMAP_HOST/g" "$HERE/$1"; }
+render() { sed -e "s/@DOMAIN@/$DOMAIN/g" -e "s/@MAILBOX@/$MAILBOX/g" -e "s/@IMAP_HOST@/$IMAP_HOST/g" \
+  -e "s/@IMAP_PORT@/$IMAP_PORT/g" "$HERE/$1"; }
 as_app() { (cd / && runuser -u mailmcp -- /opt/mail-mcp/venv/bin/mail-mcp "$@"); }
 address() { getent ahostsv4 "$1" | awk 'NR==1{print $1}'; }
 
@@ -29,6 +32,7 @@ preflight() {
   local pattern='^[A-Za-z0-9.-]+$'
   [[ $DOMAIN =~ $pattern && $IMAP_HOST =~ $pattern && $MAILBOX =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] ||
     die "set DOMAIN, MAILBOX and IMAP_HOST"
+  [[ $IMAP_PORT =~ ^[1-9][0-9]{0,4}$ && $IMAP_PORT -le 65535 ]] || die "IMAP_PORT must be a port number"
   # shellcheck disable=SC1091
   (. /etc/os-release && echo "os: $PRETTY_NAME") && echo "python: $(python3 --version)"
   python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' || die "Python 3.12 or newer is required"
@@ -37,7 +41,7 @@ preflight() {
   nginx -t 2>/dev/null || die "the current nginx config has an error; fix it before adding a site"
   echo "nginx: config ok"
   if [[ -n $(ss -ltnH 'sport = :18890') ]] && ! systemctl is-active --quiet mail-mcp; then die "port 18890 is in use"; fi
-  timeout 8 bash -c "</dev/tcp/$IMAP_HOST/993" 2>/dev/null || die "cannot reach $IMAP_HOST:993"
+  timeout 8 bash -c "</dev/tcp/$IMAP_HOST/$IMAP_PORT" 2>/dev/null || die "cannot reach $IMAP_HOST:$IMAP_PORT"
   echo "mail server: reachable"
   curl -fsS -m 10 -o /dev/null "${PIP_INDEX}pip/" || die "cannot reach $PIP_INDEX; set PIP_INDEX to a mirror"
   echo "package index: reachable"
@@ -140,7 +144,7 @@ uninstall() {
   nginx -t && systemctl reload nginx
   rm -rf /opt/mail-mcp
   echo "Removed. Kept /etc/mail-mcp, /var/lib/mail-mcp (stored mail password) and the certificate."
-  echo "To erase the password too: sudo rm -rf /var/lib/mail-mcp. Also revoke it in Exmail."
+  echo "To erase the password too: sudo rm -rf /var/lib/mail-mcp. Also revoke it at your mail provider."
 }
 
 case ${1:-} in
@@ -148,5 +152,5 @@ case ${1:-} in
   install) install_all ;;
   go-live) go_live ;;
   uninstall) uninstall ;;
-  *) sed -n 2,5p "$0"; exit 2 ;;
+  *) sed -n 2,6p "$0"; exit 2 ;;
 esac

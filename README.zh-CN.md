@@ -14,7 +14,22 @@ ChatGPT ──HTTPS + OAuth──> nginx ──> mail-mcp ──> mcp-email-serv
 
 IMAP 部分由 [mcp-email-server](https://github.com/Wh1isper/mcp-email-server) 处理。本项目补上的是:把它安全地放到公网上,只给你一个人用。
 
-> **状态:早期。** 自动测试覆盖了登录流程、访问规则、安装脚本和真实的 IMAP 服务器(Dovecot)。已在 ChatGPT Plus 账号上连通。腾讯企业邮已确认能登录、列出邮件和按主题搜索,其他商业邮箱还没测过。登录页和令牌存储是本项目基于 MCP SDK 自己写的,没有经过独立审计。
+## 现状
+
+还在早期,但已经用腾讯企业邮和 ChatGPT Plus 账号实际跑起来了。截至 2026 年 12 月:
+
+| 部分 | 状态 |
+| --- | --- |
+| 在 ChatGPT 里登录和连接 | 可用 |
+| 列出和读取邮件 | 可用,其中列出邮件已在腾讯企业邮上确认 |
+| 按主题或发件人搜索 | 可用,其中主题搜索已在腾讯企业邮上确认 |
+| 保存草稿 | 用 Dovecot 测试通过;腾讯企业邮上只确认了能找到草稿箱 |
+| 其他邮箱 | 走标准 IMAP,应该可用,但还没测过,见[更换邮箱服务器](#更换邮箱服务器) |
+| 得知有新邮件 | 让 dot 每小时检查一次;实时通知[还不可用](#新邮件) |
+| 发送邮件 | 还没做,没有配置也没有测试过 SMTP;草稿由你自己发送 |
+| 删除、移动邮件,下载附件 | 不提供 |
+
+自动测试覆盖了登录流程、访问规则、安装脚本和真实的 IMAP 服务器(Dovecot)。登录页和令牌存储是本项目基于 MCP SDK 自己写的,没有经过独立审计。
 
 ## ChatGPT 能做什么
 
@@ -56,6 +71,8 @@ sudo -E bash install.sh preflight   # 只检查,不改动
 sudo -E bash install.sh install
 ```
 
+各家邮箱的 `IMAP_HOST` 见[常见邮箱](#常见邮箱)。如果端口不是 993,再设置 `IMAP_PORT`。
+
 安装脚本只新增一个系统用户、一个 systemd 服务和一个 nginx 站点,不修改已有站点。如果缺少 `python3-venv` 和 `certbot` 会一并安装,后者的定时器负责续期证书。
 
 装好后先提供**假邮件**,方便你先测连接:
@@ -74,34 +91,95 @@ sudo -E bash install.sh go-live
 
 企业微信邮箱需要先由管理员在「协作 → 邮件 → 安全管理 → 客户端访问权限」放行 IMAP,再由成员在网页版「设置 → 收发信设置」开启;开了安全登录的,还要生成客户端专用密码。
 
+## 更换邮箱服务器
+
+网关不绑定某一家邮箱。邮箱地址、服务器和端口都在 `/etc/mail-mcp/config.toml` 里,只有 root 能改:
+
+```toml
+[accounts.main]
+address = "you@example.com"      # 同时用作登录名
+imap_host = "imap.example.com"
+imap_port = 993
+# drafts_folder = "Drafts"       # setup-mailbox 找不到草稿箱时才需要
+# readable_folders = ["INBOX"]   # 不写就是所有文件夹都可读
+```
+
+端口必须一开始就加密(TLS),一般是 993,不支持 143 端口的 STARTTLS。没有 SMTP 设置,因为网关不能发信。
+
+### 改服务器、端口或邮箱
+
+1. 编辑文件:`sudo nano /etc/mail-mcp/config.toml`
+2. 运行 `sudo mail-mcp-admin setup-mailbox`,输入邮件客户端用的密码。它会先登录新服务器,失败的话继续用原来的邮箱。
+3. 运行 `sudo mail-mcp-admin check`,检查草稿箱、列表和搜索,不会显示邮件内容。
+4. 运行 `sudo systemctl restart mail-mcp`。
+
+ChatGPT 的连接不受影响,不用重新添加。重新运行 `install.sh install` 不会改这些设置。如果现在还是假邮件,第 2 到 4 步换成 `sudo -E bash install.sh go-live`。
+
+### 同时用多个邮箱
+
+每个邮箱加一段配置,例如 `[accounts.work]`,再做第 2 到 4 步。`setup-mailbox` 会把每个邮箱的密码都重新问一遍。ChatGPT 能看到所有邮箱,你可以告诉它用哪一个。
+
+### 常见邮箱
+
+下面这些地址在 2026 年 12 月都能通过 993 端口连上,证书有效。真正用真实邮箱跑过的只有腾讯企业邮。试过其他邮箱的话,欢迎提 issue 附上 `check` 的输出。
+
+| 邮箱 | `imap_host` | 填什么密码 |
+| --- | --- | --- |
+| 腾讯企业邮(企业微信邮箱) | `imap.exmail.qq.com` | 开了安全登录的用客户端专用密码;可能要管理员先放行 IMAP |
+| QQ 邮箱 | `imap.qq.com` | 开启 IMAP 后生成的[授权码](https://service.mail.qq.com/detail?search=imap) |
+| 网易 163、126 | `imap.163.com`、`imap.126.com` | 开启 IMAP 后生成的[授权码](https://help.mail.163.com/searchFAQ.do?m=search&word=%E6%8E%88%E6%9D%83%E7%A0%81) |
+| 阿里邮箱 | `imap.qiye.aliyun.com` | [客户端安全密码](https://help.aliyun.com/zh/document_detail/36576.html);要管理员先放行客户端登录 |
+| 飞书邮箱 | `imap.feishu.cn` | 在桌面端生成的[专用密码](https://www.feishu.cn/hc/zh-CN/articles/902478147400);要管理员先放行客户端登录 |
+| Gmail | `imap.gmail.com` | [应用专用密码](https://support.google.com/mail/answer/185833),需要先开两步验证;中国大陆的服务器一般连不上 |
+| iCloud 邮箱 | `imap.mail.me.com` | [App 专用密码](https://support.apple.com/zh-cn/102525);苹果可能只认 @ 前面的部分作登录名,目前不支持 |
+| Outlook.com、Microsoft 365 | 不支持 | 它们的 IMAP 已不接受密码登录 |
+
+自建邮箱填自己的服务器地址,证书必须有效。
+
 ## 日常操作
 
 | 目的 | 命令 |
 | --- | --- |
 | 检查邮箱登录、草稿箱和搜索 | `sudo mail-mcp-admin check` |
+| 更换邮箱服务器、端口、邮箱或密码 | 见[改服务器、端口或邮箱](#改服务器端口或邮箱) |
 | 让 ChatGPT 退出登录,或重新添加后换成新连接 | `sudo mail-mcp-admin revoke` |
 | 限制可读文件夹 | 编辑 `/etc/mail-mcp/config.toml`,再 `sudo systemctl restart mail-mcp` |
-| 更换邮箱密码 | `sudo mail-mcp-admin setup-mailbox`,再 `sudo systemctl restart mail-mcp` |
 | 审计日志 | `sudo journalctl -u mail-mcp` |
 | 卸载 | `sudo bash install.sh uninstall` |
 
-## 试验:新邮件通知
+## 新邮件
 
-ChatGPT 可以通过 [MCP Events](https://developers.openai.com/plugins/build/mcp-events) 订阅服务器的事件。本项目已实现订阅部分,盯邮箱的部分还没做。这个试验用来确认两件事:你的账号能不能订阅,以及你的服务器能不能连上 ChatGPT 的回调地址。它只会发送一封假邮件的信息。
+### 现在能用的:每小时检查一次
 
-1. 在 `/etc/mail-mcp/config.toml` 里、`[accounts.main]` 上方加一行 `events = true`,再运行 `sudo systemctl restart mail-mcp`。
+给 dot 一个长期任务,把示例里的发件人换成你自己的:
+
+> 每小时检查一次我的收件箱,列出上次检查之后收到的邮件。忽略订阅、推广和自动通知,以及来自 news@example.com 和 example.net 的所有邮件。来自 boss@example.com 的一定要告诉我。其余的告诉我发件人、主题,以及要不要回复。只有从主题看不出来时才打开邮件。如果没有需要告诉我的,就不要发消息。
+
+过滤是 ChatGPT 自己做的,所以它仍会看到每封新邮件的发件人和主题。
+
+### 还不能用的:实时通知
+
+ChatGPT 可以通过 [MCP Events](https://developers.openai.com/plugins/build/mcp-events) 订阅服务器的事件。网关已经提供 `mail.received` 事件,但目前只有 `sudo mail-mcp-admin test-event` 会发送,内容是一封假邮件的信息。盯邮箱和按发件人过滤都还没做,因为要先能送达:
+
+| 环节 | 2026 年 12 月的实测结果 |
+| --- | --- |
+| ChatGPT Plus 看到事件并申请订阅 | 可以 |
+| 中国大陆的服务器连接 ChatGPT 的回调地址 | 失败。`connectors.api.openai.com` 在当地被解析成错误的地址,订阅无法完成 |
+| 同一台服务器经过 Cloudflare 上位于美国的[中转程序](relay/README.md) | 失败。OpenAI 返回 `unsupported_country_region_territory` 或拦截页 |
+| 中国大陆以外的服务器 | 还没试过真实订阅。从美国访问回调地址,应答正常 |
+
+如果你的服务器在中国大陆以外,可以试试:
+
+1. 在 `/etc/mail-mcp/config.toml` 里、`[accounts.main]` 上方加一行 `events = true`,已有这一行就直接改,再运行 `sudo systemctl restart mail-mcp`。
 2. 在 [chatgpt.com/plugins](https://chatgpt.com/plugins) 打开这个连接,点 **Refresh**,工具旁边应该出现事件 `mail.received`。
 3. 让 dot 订阅 `mail.received`,并在触发时告诉你。
 4. 运行 `sudo mail-mcp-admin test-event`,dot 应该会对测试邮件作出反应。
 
 哪一步不通,可以用 `sudo journalctl -u mail-mcp | grep mcp_events` 看走到了哪里。订阅存在期间,回调地址和签名密钥会存在你的服务器上,`sudo mail-mcp-admin revoke` 会删掉它们。
 
-中国大陆的服务器能收到订阅请求,但连不上回调地址,日志里的 `reason` 会是 `unreachable`。目前还没有可用的解决办法:[中转程序](relay/README.md)只是试验,到现在为止都被 ChatGPT 拒绝。
-
 ## 限制
 
-- 新邮件暂时不会主动通知 ChatGPT,可以让 dot 定时查看,或帮忙测试上面的试验功能。
-- 不支持 Outlook.com 和 Microsoft 365,它们的 IMAP 已不接受密码登录。
+- 登录名固定用完整的邮箱地址,要求其他登录名的服务器暂不支持。
 - 超过 1 万封的文件夹,直接列邮件只看最近的;要看更早的,请指定时间范围。
 - 有些邮件服务器(包括腾讯企业邮)会忽略搜索词,把所有邮件都返回。网关会识别这种情况,改为自己从新到旧比对主题和发件人。每次调用最多约 30 秒,能查几百封,并告诉 ChatGPT 查到了哪天、怎么继续;指定时间范围会快很多。在这类服务器上搜正文会直接拒绝,因为结果不可信。
 - 在任何服务器上,中文搜索没有结果时也会这样再核对一遍,所以会慢一些。

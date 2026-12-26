@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs inside Dockerfile.test with dist/mail-mcp mounted at /src. systemd and certbot are replaced by stubs.
 set -euo pipefail
-export DOMAIN=mail.test.example MAILBOX=owner@test.example IMAP_HOST=127.0.0.1
+export DOMAIN=mail.test.example MAILBOX=owner@test.example IMAP_HOST=127.0.0.1 IMAP_PORT=1993
 [[ -n ${PIP_INDEX:-} ]] && export PIP_INDEX
 fails() { if "$@"; then echo "FAIL expected an error: $*"; exit 1; fi; }
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; exit 1; fi; }
@@ -30,7 +30,7 @@ S
 chmod 755 /usr/bin/systemctl /usr/bin/certbot
 # Pretend the certbot package is installed.
 printf '\nPackage: certbot\nStatus: install ok installed\nVersion: 1\nArchitecture: all\nMaintainer: t\nDescription: t\n' >> /var/lib/dpkg/status
-(cd / && setsid python3 -m http.server 993 --bind 127.0.0.1 >/dev/null 2>&1 &)
+(cd / && setsid python3 -m http.server 1993 --bind 127.0.0.1 >/dev/null 2>&1 &)
 
 echo 'server { listen 80 default_server; server_name old.example; location / { return 200 "old-site"; } }' > /etc/nginx/sites-available/default
 nginx; before=$(sha256sum /etc/nginx/sites-available/default /etc/nginx/nginx.conf)
@@ -38,6 +38,10 @@ old() { [[ $(curl -s -H 'Host: old.example' http://127.0.0.1/) == old-site ]]; }
 
 fails env -u DOMAIN bash /src/install.sh preflight >/tmp/o 2>&1
 check "missing settings are refused" "grep -q 'set DOMAIN' /tmp/o"
+fails env IMAP_PORT=70000 bash /src/install.sh preflight >/tmp/o 2>&1
+check "a wrong port is refused" "grep -q 'must be a port number' /tmp/o"
+fails env -u IMAP_PORT bash /src/install.sh preflight >/tmp/o 2>&1
+check "the port is 993 unless set" "grep -q 'cannot reach 127.0.0.1:993' /tmp/o"
 echo 'broken {' > /etc/nginx/sites-enabled/zz.conf
 fails bash /src/install.sh install >/tmp/o 2>&1
 check "a broken nginx stops the install" "grep -q 'has an error' /tmp/o && [[ ! -d /opt/mail-mcp ]]"
@@ -51,6 +55,7 @@ check "other paths are closed" "[[ \$(curl -s -o /dev/null -w '%{http_code}' htt
 check "app listens on loopback only" "ss -ltnH 'sport = :18890' | grep -q '127.0.0.1:18890'"
 check "state is private" "[[ \$(stat -c %a /var/lib/mail-mcp /var/lib/mail-mcp/credentials.json | tr '\n' ' ') == '700 600 ' ]]"
 check "config is root-owned" "[[ \$(stat -c '%U %a' /etc/mail-mcp/config.toml) == 'root 640' ]]"
+check "config has the mail server and port" "grep -q '^imap_port = 1993$' /etc/mail-mcp/config.toml && ! grep -q '@[A-Z_]*@' /etc/mail-mcp/config.toml"
 check "existing site still works" old
 saved=$(sha256sum /var/lib/mail-mcp/credentials.json)
 bash /src/install.sh install </dev/null > /tmp/again.log 2>&1 || { tail -20 /tmp/again.log; exit 1; }

@@ -1,7 +1,7 @@
 import pytest
 
-from mail_mcp.config import Account
-from mail_mcp.mailbox import decode_folder, measure_inbox, parse_folders, pick_drafts
+from mail_mcp.config import Account, load
+from mail_mcp.mailbox import decode_folder, measure_inbox, parse_folders, pick_drafts, setup_mailbox
 
 ROWS = [
     rb'(\HasNoChildren) "/" "INBOX"',
@@ -58,3 +58,26 @@ def test_marked_drafts_folder_wins_over_a_name():
 ])
 def test_drafts_folder_choice(rows, configured, expected):
     assert pick_drafts(account(configured), parse_folders(rows)) == expected
+
+
+def test_a_failed_login_keeps_the_previous_mailbox(tmp_path, monkeypatch):
+    path = tmp_path / "config.toml"
+    path.write_text(
+        f'public_url = "https://m.example"\nstate_dir = "{tmp_path}"\nengine = "imap"\n'
+        '[accounts.main]\naddress = "a@b.c"\nimap_host = "new.example"\nimap_port = 1993\n'
+    )
+    config = load(path)
+    config.engine_home.mkdir()
+    (config.engine_home / "engine.sqlite3").write_text("previous settings")
+    tried = []
+
+    def refuse(host, port, **_):
+        tried.append((host, port))
+        raise OSError("connection refused")
+
+    monkeypatch.setattr("imaplib.IMAP4_SSL", refuse)
+    monkeypatch.setattr("getpass.getpass", lambda _: "secret")
+    with pytest.raises(SystemExit, match="main: login failed: connection refused"):
+        setup_mailbox(config)
+    assert tried == [("new.example", 1993)]
+    assert (config.engine_home / "engine.sqlite3").read_text() == "previous settings"

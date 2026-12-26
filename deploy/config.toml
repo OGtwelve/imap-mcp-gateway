@@ -11,10 +11,12 @@ events = false
 # Set to "quoted" only if `mail-mcp-admin check` says so.
 search_encoding = "auto"
 
+# After changing the address, server or port: mail-mcp-admin setup-mailbox, then restart.
+# For a second mailbox, add another block such as [accounts.work].
 [accounts.main]
 address = "@MAILBOX@"
 imap_host = "@IMAP_HOST@"
-imap_port = 993
+imap_port = @IMAP_PORT@
 # ChatGPT can read every folder. To limit it, list exact names from `mail-mcp-admin setup-mailbox`:
 # readable_folders = ["INBOX", "AI"]
 # Only needed if setup-mailbox cannot find the folder for drafts by itself.
