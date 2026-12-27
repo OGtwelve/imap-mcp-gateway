@@ -12,9 +12,15 @@ INBOX = {"account_name": "main", "mailbox": "INBOX"}
 
 
 class Server:
-    """A mail server and engine with one message every `hours`. `deaf` lists the conditions it silently ignores."""
+    """A mail server and engine with one message every `hours`.
 
-    def __init__(self, count=2000, hours=6, deaf=("subject", "from_address", "text", "seen"), limit=10_000, delay=0.0):
+    It silently ignores the conditions in `deaf`, as Tencent Exmail does, and finds nothing for those in `mute`, as
+    NetEase does.
+    """
+
+    def __init__(
+        self, count=2000, hours=6, deaf=("subject", "from_address", "text", "seen"), limit=10_000, delay=0.0, mute=()
+    ):
         self.mail = [
             {
                 "email_id": str(count - i),
@@ -26,7 +32,7 @@ class Server:
             }
             for i in range(count)
         ]
-        self.deaf, self.limit, self.delay = set(deaf), limit, delay
+        self.deaf, self.mute, self.limit, self.delay = set(deaf) | set(mute), set(mute), limit, delay
         self.calls, self.running, self.fail_after = [], 0, None
         self.chinese = True
 
@@ -45,6 +51,8 @@ class Server:
             if (word := args.get(name)) and name not in self.deaf:
                 rows = [m for m in rows if word.lower() in get(m).lower() and (word.isascii() or self.chinese)]
         if "text" in args and "text" not in self.deaf:
+            rows = [m for m in rows if args["text"].lower() in (m["subject"] + m["sender"]).lower()]
+        if self.mute & {k for k, v in args.items() if v}:
             rows = []
         if "seen" in args and "seen" not in self.deaf:
             rows = [m for m in rows if m["unread"] is not args["seen"]]
@@ -84,6 +92,54 @@ def test_only_real_matches_come_from_a_server_that_ignores_the_words(limit):
     assert "total" not in both, "the number of messages in the period is not the number of matches"
 
 
+WORDS = ("subject", "from_address", "text")
+
+
+def test_a_server_that_finds_nothing_is_not_believed():
+    server = Server(deaf=(), mute=WORDS)
+    search = searcher(server)
+    assert ids(ask(search, subject="Report 1998")) == ["2"]
+    assert ids(ask(search, from_address="zhang san", page_size=5)) == expected(server, "Zhang San", "sender")[:5]
+    with pytest.raises(EngineError, match="message text"):
+        ask(search, text="Report")
+    assert ask(searcher(Server(deaf=())), subject="no such words")["emails"] == []
+
+
+def test_a_server_known_to_stall_never_gets_search_words():
+    server = Server(deaf=(), mute=WORDS)
+    search = MailSearch(server, 30, lambda: NOW, no_words={"main"})
+    assert ids(ask(search, subject="Report 1998")) == ["2"]
+    assert ids(ask(search, from_address="zhang san", page_size=5, seen=False)) == [
+        i for i in expected(server, "Zhang San", "sender") if server.mail[2000 - int(i)]["unread"]
+    ][:5]
+    with pytest.raises(EngineError, match="message text"):
+        ask(search, text="Report")
+    assert server.calls and not any(args.get(word) for args in server.calls for word in WORDS)
+
+
+def test_a_server_that_refuses_words_is_replaced():
+    server = Server(deaf=())
+    answer = server.call
+
+    async def refuse(tool, args):
+        if args.get("subject"):
+            raise EngineError("IMAP SEARCH failed: BAD invalid command")
+        return await answer(tool, args)
+
+    server.call = refuse
+    assert ids(ask(searcher(server), subject="发票", page_size=5)) == expected(server, "发票")[:5]
+
+
+def test_a_mailbox_with_only_chinese_subjects_can_still_be_tested():
+    for mute, answered_by_server in ((WORDS, False), ((), True)):
+        server = Server(count=30, deaf=(), mute=mute)
+        for m in server.mail:
+            m["subject"] = "会议通知"
+        server.mail[20]["subject"] = "Invoice"
+        result = ask(searcher(server), subject="invoice")
+        assert ids(result) == ["10"] and ("total" in result) is answered_by_server
+
+
 def test_the_whole_folder_is_searched_when_time_allows():
     server = Server()
     result = ask(searcher(server), subject="Report 1998")
@@ -97,8 +153,8 @@ def test_a_good_server_does_the_search_itself():
     search = searcher(server)
     result = ask(search, subject="发票", page_size=5)
     assert ids(result) == expected(server, "发票")[:5] and result["total"] == 20
-    assert len(server.calls) == 3, "two questions to test the server, one search"
-    assert ids(ask(search, subject="发票", page_size=5)) == ids(result) and len(server.calls) == 4
+    assert len(server.calls) == 4, "three questions to test the server, one search"
+    assert ids(ask(search, subject="发票", page_size=5)) == ids(result) and len(server.calls) == 5
 
 
 def test_chinese_words_that_find_nothing_are_checked_here():

@@ -359,10 +359,11 @@ def test_port_587_means_starttls():
 
 @pytest.mark.parametrize("host,line,expected", [
     ("smtp.exmail.qq.com", "", False), ("smtp.qq.com", "", False),
-    ("smtp.exmail.qq.com", "save_sent_copy = true", True),
+    ("smtp.exmail.qq.com", "save_sent_copy = true", True), ("smtp.163.com", "", False), ("smtp.yeah.net", "", False),
+    ("smtp.gmail.com", "", False), ("smtp.qiye.163.com", "", True),
     ("smtp.example.com", "", True), ("smtp.example.com", "save_sent_copy = false", False), ("notqq.com", "", True),
 ])
-def test_tencent_keeps_the_copies_itself(tmp_path, host, line, expected):
+def test_some_servers_keep_the_copies_themselves(tmp_path, host, line, expected):
     path = tmp_path / "c.toml"
     start = 'public_url = "https://m.example"\nstate_dir = "/x"\nengine = "fake"\n[accounts.main]\naddress = "a@b.c"\n'
     path.write_text(f'{start}smtp_host = "{host}"\n{ANYONE}{line}\n')

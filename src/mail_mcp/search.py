@@ -1,17 +1,20 @@
 """Listing and searching without trusting the mail server.
 
-Some servers, Tencent Exmail among them, accept a search but ignore its words and return the whole folder. Subjects and
-senders are therefore compared here, on headers fetched from new to old. Conditions that cannot be compared here are
-tested once with a question whose answer is known. Fetched headers stay in memory for a while and are never stored.
+Some servers accept a search but ignore its words and return the whole folder, as Tencent Exmail does. Others find
+nothing at all, as NetEase does. Every condition is therefore tested once with questions whose answers are known. If a
+server fails, subjects and senders are compared here, on headers fetched from new to old, and other conditions are
+refused. Fetched headers stay in memory for a while and are never stored.
 """
 
 import asyncio
 import math
+import re
 import time
 import unicodedata
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime, timedelta
+from email.utils import parseaddr
 from typing import Any
 
 from .engine import Engine, EngineError
@@ -46,13 +49,18 @@ def _plain(text: str) -> str:
 
 class MailSearch:
     def __init__(
-        self, engine: Engine, budget: float = BUDGET, now: Callable[[], datetime] = lambda: datetime.now(UTC)
+        self,
+        engine: Engine,
+        budget: float = BUDGET,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        no_words: Collection[str] = (),  # accounts whose server must not even be tested with words
     ):
         self._engine = engine
         self._budget = budget
         self._now = now
         self._huge: set[tuple[str, str]] = set()
-        self._ignored: dict[tuple[str, str], bool] = {}
+        self._no_words = no_words
+        self._wrong: dict[tuple[str, str], bool] = {}
         self._pages: OrderedDict[tuple, tuple[float, dict[str, Any]]] = OrderedDict()
 
     async def __call__(self, args: Args) -> dict[str, Any]:
@@ -70,27 +78,27 @@ class MailSearch:
     async def _ask_server(self, args: Args, words: dict[str, str]) -> dict[str, Any] | None:
         """Let the server do the work. Return None if its answer cannot be trusted."""
         for condition, refusal in REFUSALS.items():
-            if condition in args and await self.ignores(args, condition):
+            if condition in args and await self.distrusts(args, condition):
                 raise EngineError(refusal)
         if not words:
             return await self._list(args)
-        if any([await self.ignores(args, condition) for condition in words]):
-            return None
         try:
+            if any([await self.distrusts(args, condition) for condition in words]):
+                return None
             result = await self._engine.call("list_emails_metadata", args)
-        except EngineError as e:
-            if not _too_broad(e):
-                raise
-            return None
+        except EngineError:
+            return None  # some servers refuse words that are not ASCII; if it is down, comparing here fails as well
         # Finding nothing is only believable for plain ASCII, which every server can compare.
         believable = result["emails"] or all(w.isascii() for w in words.values())
         return result if believable and all(_matches(row, words) for row in result["emails"]) else None
 
-    async def ignores(self, args: Args, condition: str) -> bool:
-        """Find out whether the server ignores a search condition. The answer is remembered for the account."""
+    async def distrusts(self, args: Args, condition: str) -> bool:
+        """Find out whether the server gets a search condition wrong. The answer is remembered for the account."""
+        if args["account_name"] in self._no_words and condition != "seen":
+            return True
         key = (args["account_name"], condition)
-        if key in self._ignored:
-            return self._ignored[key]
+        if key in self._wrong:
+            return self._wrong[key]
         now = self._now()
         base = {"account_name": args["account_name"], "mailbox": args["mailbox"], "page_size": 1, "subject": ""}
         base["before"] = now.isoformat()
@@ -98,21 +106,37 @@ class MailSearch:
         tests = [{"seen": True}, {"seen": False}] if condition == "seen" else [{condition: NONSENSE}]
         for days in (7, 90, 1095, None):  # an empty period proves nothing
             period = base | ({"since": (now - timedelta(days=days)).isoformat()} if days else {})
-            every, *found = await asyncio.gather(*(self._count(period | test) for test in ({}, *tests)))
-            if condition == "seen" and every == math.inf:
+            asked = [period | {"page_size": 10}, *(period | test for test in tests)]
+            (every, rows), *found = await asyncio.gather(*map(self._count, asked))
+            matches = sum(count for count, _ in found)
+            if every == math.inf:
                 return True  # cannot tell, so do not trust it
             if every:
-                self._ignored[key] = sum(found) > (1.5 * every if condition == "seen" else 0)
-                return self._ignored[key]
+                if condition == "seen":
+                    self._wrong[key] = matches > 1.5 * every
+                else:
+                    self._wrong[key] = matches > 0 or not await self._finds_known_mail(args, period, condition, rows)
+                return self._wrong[key]
         return False  # an empty folder has only correct answers
 
-    async def _count(self, args: Args) -> float:
+    async def _finds_known_mail(self, args: Args, period: Args, condition: str, rows: list[Row]) -> bool:
+        """Search for a word from a message that is certainly there. Some servers never find anything."""
+        if condition == "subject":
+            words = [w for row in rows for w in re.findall(r"[A-Za-z0-9]{3,30}", row["subject"])]
+            if rows and not words:
+                return not await self.distrusts(args, "from_address")
+        else:
+            words = [a for row in rows if "@" in (a := parseaddr(row["sender"])[1]) and a.isascii()]
+        return bool(words) and (await self._count(period | {condition: words[0]}))[0] > 0
+
+    async def _count(self, args: Args) -> tuple[float, list[Row]]:
         try:
-            return (await self._engine.call("list_emails_metadata", args))["total"]
+            result = await self._engine.call("list_emails_metadata", args)
+            return result["total"], result["emails"]
         except EngineError as e:
             if not _too_broad(e):
                 raise
-            return math.inf
+            return math.inf, []
 
     # listing
 

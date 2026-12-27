@@ -48,18 +48,18 @@ As of December 2026. The project is young.
 
 **Mailboxes**
 
-![Tencent Exmail: in use](https://img.shields.io/badge/Tencent_Exmail-in_use-2ea44f)
-![QQ Mail: should work](https://img.shields.io/badge/QQ_Mail-should_work-dbab09)
-![163 and 126: should work](https://img.shields.io/badge/163_·_126-should_work-dbab09)
-![Alibaba Mail: should work](https://img.shields.io/badge/Alibaba_Mail-should_work-dbab09)
-![Feishu Mail: should work](https://img.shields.io/badge/Feishu_Mail-should_work-dbab09)
-![Self-hosted: should work](https://img.shields.io/badge/self--hosted-should_work-dbab09)
-![Gmail: official plugin](https://img.shields.io/badge/Gmail-official_plugin-1d4fd7)
-![Outlook: official plugin](https://img.shields.io/badge/Outlook-official_plugin-1d4fd7)
-![iCloud Mail: official plugin](https://img.shields.io/badge/iCloud_Mail-official_plugin-1d4fd7)
+[![Tencent Exmail: in use](https://img.shields.io/badge/Tencent_Exmail-in_use-2ea44f)](docs/mail-servers.md#tencent-exmail-step-by-step)
+[![QQ Mail: should work](https://img.shields.io/badge/QQ_Mail-should_work-dbab09)](docs/mail-servers.md#qq-mail-step-by-step)
+[![163 and 126: should work](https://img.shields.io/badge/163_·_126-should_work-dbab09)](docs/mail-servers.md#netease-step-by-step)
+[![Alibaba Mail: should work](https://img.shields.io/badge/Alibaba_Mail-should_work-dbab09)](docs/mail-servers.md#common-providers)
+[![Feishu Mail: should work](https://img.shields.io/badge/Feishu_Mail-should_work-dbab09)](docs/mail-servers.md#common-providers)
+[![Self-hosted: should work](https://img.shields.io/badge/self--hosted-should_work-dbab09)](docs/mail-servers.md#self-hosted-servers)
+[![Gmail: official plugin](https://img.shields.io/badge/Gmail-official_plugin-1d4fd7)](https://chatgpt.com/plugins/plugin_connector_1p_95d39881713c8191931482a62d6edff9)
+[![Outlook: official plugin](https://img.shields.io/badge/Outlook-official_plugin-1d4fd7)](https://chatgpt.com/plugins/plugin_connector_1p_6bcb5879c73c819196abc70016166099)
+[![iCloud Mail: official plugin](https://img.shields.io/badge/iCloud_Mail-official_plugin-1d4fd7)](https://chatgpt.com/plugins/plugin_connector_6a99cb6846448190875813bf1e8e5504)
 
-**Gmail, Outlook or iCloud?** ChatGPT has its own plugins for them at [chatgpt.com/plugins](https://chatgpt.com/plugins).
-Use those: they need no server.
+**Gmail, Outlook or iCloud?** Select the badge to open the official plugin in ChatGPT, or find it at
+[chatgpt.com/plugins](https://chatgpt.com/plugins). It needs no server. The other badges lead to the setup steps.
 
 "Should work" means that the server answers, but nobody has reported a real mailbox yet. Tried one? Please
 [open an issue](https://github.com/OGtwelve/imap-mcp-gateway/issues). Addresses and passwords for each are in

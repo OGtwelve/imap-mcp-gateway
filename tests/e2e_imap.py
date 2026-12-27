@@ -27,7 +27,8 @@ import deaf_proxy
 
 from mail_mcp.auth import create_credentials
 
-DEAF = 31144
+DEAF, NETEASE = 31144, 31147
+WORD_SEARCHES = []
 PORT, USER = 18899, f"owner{os.getpid()}@example.com"
 BASE = f"http://127.0.0.1:{PORT}"
 conftest.BASE = BASE
@@ -85,6 +86,7 @@ def seed():
 def start_deaf_server():
     loop = asyncio.new_event_loop()
     loop.run_until_complete(deaf_proxy.serve(DEAF, 31143, 0.001))
+    loop.run_until_complete(deaf_proxy.serve(NETEASE, 31143, 0.001, mute=True, asked=WORD_SEARCHES))
     threading.Thread(target=loop.run_forever, daemon=True).start()
 
 
@@ -103,14 +105,18 @@ def main():
             # The same mailbox behind a server that ignores search words.
             f'[accounts.deaf]\naddress = "{USER}"\nimap_host = "127.0.0.1"\nimap_port = {DEAF}\nimap_tls = false\n'
             'quiet_senders = ["z@example.com"]\n'
+            # And behind one like NetEase. The login name is not the address, as at iCloud.
+            f'[accounts.netease]\naddress = "someone@example.com"\nimap_user = "{USER}"\n'
+            f'imap_host = "127.0.0.1"\nimap_port = {NETEASE}\nimap_tls = false\n'
         )
         creds = create_credentials(state / "credentials.json", conftest.PASSWORD)
         run = lambda *a, **k: subprocess.run([BIN, *a, "--config", str(config)], text=True, capture_output=True, **k)
         # getpass falls back to stdin when there is no terminal.
-        setup = run("setup-mailbox", input="testpass\ntestpass\n", start_new_session=True)
+        setup = run("setup-mailbox", input="testpass\ntestpass\ntestpass\n", start_new_session=True)
         print(setup.stdout or setup.stderr[-600:])
         assert setup.returncode == 0 and "[readable] AI" in setup.stdout and "saved in: Drafts" in setup.stdout
         assert "INBOX: 2 messages, search" in setup.stdout and "2 headers" in setup.stdout, setup.stdout
+        assert setup.stdout.count("INBOX: 2 messages, search") == 3 and "stopped" not in setup.stdout, setup.stdout
         pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
         server = subprocess.Popen(serve_command(state, config), **pipes)
         checker = subprocess.Popen([BIN, "check", "--config", str(config)], stdout=subprocess.PIPE, text=True)
@@ -167,6 +173,12 @@ def main():
                     recent = call("search_messages", recent)["structuredContent"]
                     assert [m["subject"] for m in recent["emails"]] == ["recent 2"], recent
 
+                def identified():
+                    netease = {"account": "netease", "folder": "AI"}
+                    listed = call("search_messages", netease)["structuredContent"]["emails"]
+                    [plain] = [m["email_id"] for m in listed if m["subject"] == "Plain ascii"]
+                    assert "hello" in str(call("read_message", netease | {"email_id": plain}))
+
                 def ignored_words_across_days():
                     shifts = deaf | {"folder": "Dates", "subject": "shift"}
                     rows, more = [], {}
@@ -185,7 +197,8 @@ def main():
 
                 # Independent of each other. The server runs two mail engines at a time.
                 with ThreadPoolExecutor() as pool:
-                    for part in [pool.submit(f) for f in (ordinary, ignored_words_across_days, ignored_words)]:
+                    parts = (ordinary, ignored_words_across_days, ignored_words, identified)
+                    for part in [pool.submit(f) for f in parts]:
                         part.result()
         finally:
             if SANDBOX:
@@ -199,6 +212,10 @@ def main():
         assert "main/INBOX: subject search works, done by the mail server" in report
         assert "deaf/INBOX: subject search works, done by this gateway" in report
         assert "deaf/INBOX: the mail server cannot search message text" in report
+        assert "netease/INBOX: subject search works, done by this gateway" in report
+        assert "netease/INBOX: the mail server cannot search message text" in report
+        assert "netease/INBOX: the mail server cannot search unread" not in report
+        assert WORD_SEARCHES, "the server was asked for words, and not believed"
         assert '"tool": "save_draft"' in logs, logs
         assert "季度" not in logs and token not in logs and "收到" not in logs
         imap.select("Drafts", readonly=True)

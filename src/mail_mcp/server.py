@@ -114,7 +114,7 @@ def build_app(config: Config, engine: Engine, provider: OwnerProvider, post: Pos
         if not account.can_read(folder):
             raise ToolError(f"folder not readable; available: {', '.join(account.readable_folders or ())}")
 
-    search = MailSearch(engine)
+    search = MailSearch(engine, no_words=config.no_words)
 
     async def run(tool: str, name: str, args: dict[str, Any], **details: Any) -> dict[str, Any]:
         started = time.monotonic()

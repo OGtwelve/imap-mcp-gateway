@@ -128,9 +128,9 @@ class FakeEngine:
         if tool == "get_emails_content":
             found = [m for m in mail if m["email_id"] in args["email_ids"]]
             return {"mailbox": folder, "emails": [_without(m, "folder") for m in found]}
-        for field, key in (("subject", "subject"), ("from_address", "sender"), ("text", "body")):
+        for field, keys in (("subject", "subject"), ("from_address", "sender"), ("text", "subject sender body")):
             if needle := args.get(field):
-                mail = [m for m in mail if needle.lower() in m[key].lower()]
+                mail = [m for m in mail if any(needle.lower() in m[key].lower() for key in keys.split())]
         for bound, keep in (("since", lambda d, b: d >= b), ("before", lambda d, b: d < b)):
             if value := args.get(bound):
                 limit = datetime.fromisoformat(value)

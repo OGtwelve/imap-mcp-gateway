@@ -48,17 +48,17 @@
 
 **支持的邮箱**
 
-![腾讯企业邮：已在用](https://img.shields.io/badge/腾讯企业邮-已在用-2ea44f)
-![QQ 邮箱：应该可用](https://img.shields.io/badge/QQ_邮箱-应该可用-dbab09)
-![163 和 126：应该可用](https://img.shields.io/badge/网易_163_·_126-应该可用-dbab09)
-![阿里邮箱：应该可用](https://img.shields.io/badge/阿里邮箱-应该可用-dbab09)
-![飞书邮箱：应该可用](https://img.shields.io/badge/飞书邮箱-应该可用-dbab09)
-![自建邮箱：应该可用](https://img.shields.io/badge/自建邮箱-应该可用-dbab09)
-![Gmail：有官方插件](https://img.shields.io/badge/Gmail-有官方插件-1d4fd7)
-![Outlook：有官方插件](https://img.shields.io/badge/Outlook-有官方插件-1d4fd7)
-![iCloud 邮箱：有官方插件](https://img.shields.io/badge/iCloud_邮箱-有官方插件-1d4fd7)
+[![腾讯企业邮：已在用](https://img.shields.io/badge/腾讯企业邮-已在用-2ea44f)](docs/mail-servers.zh-CN.md#企业微信邮箱怎么开启)
+[![QQ 邮箱：应该可用](https://img.shields.io/badge/QQ_邮箱-应该可用-dbab09)](docs/mail-servers.zh-CN.md#qq-邮箱怎么开启)
+[![163 和 126：应该可用](https://img.shields.io/badge/网易_163_·_126-应该可用-dbab09)](docs/mail-servers.zh-CN.md#网易邮箱怎么开启)
+[![阿里邮箱：应该可用](https://img.shields.io/badge/阿里邮箱-应该可用-dbab09)](docs/mail-servers.zh-CN.md#常见邮箱)
+[![飞书邮箱：应该可用](https://img.shields.io/badge/飞书邮箱-应该可用-dbab09)](docs/mail-servers.zh-CN.md#常见邮箱)
+[![自建邮箱：应该可用](https://img.shields.io/badge/自建邮箱-应该可用-dbab09)](docs/mail-servers.zh-CN.md#自建邮箱)
+[![Gmail：有官方插件](https://img.shields.io/badge/Gmail-有官方插件-1d4fd7)](https://chatgpt.com/plugins/plugin_connector_1p_95d39881713c8191931482a62d6edff9)
+[![Outlook：有官方插件](https://img.shields.io/badge/Outlook-有官方插件-1d4fd7)](https://chatgpt.com/plugins/plugin_connector_1p_6bcb5879c73c819196abc70016166099)
+[![iCloud 邮箱：有官方插件](https://img.shields.io/badge/iCloud_邮箱-有官方插件-1d4fd7)](https://chatgpt.com/plugins/plugin_connector_6a99cb6846448190875813bf1e8e5504)
 
-**用的是 Gmail、Outlook 或 iCloud？** ChatGPT 自带这几家的插件，在 [chatgpt.com/plugins](https://chatgpt.com/plugins) 直接连接就行，不需要服务器。
+**用的是 Gmail、Outlook 或 iCloud？** 点上面的标签，直接打开 ChatGPT 官方插件，也可以在 [chatgpt.com/plugins](https://chatgpt.com/plugins) 里找；不需要服务器。其他标签会跳到开启步骤。
 
 「应该可用」是指服务器能连上，但还没有人用真实邮箱反馈过。试过的话，欢迎[提个 issue](https://github.com/OGtwelve/imap-mcp-gateway/issues)。各家的地址和密码填法见[邮箱服务器](docs/mail-servers.zh-CN.md#常见邮箱)。
 

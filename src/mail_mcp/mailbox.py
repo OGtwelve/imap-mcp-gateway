@@ -13,6 +13,7 @@ import ssl
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
 from .config import Account, Config
@@ -51,7 +52,12 @@ def list_folders(account: Account, password: str) -> tuple[dict[str, list[bytes]
     else:
         client = imaplib.IMAP4(account.imap_host, account.imap_port, timeout=15)
     with client:
-        client.login(account.address, password)
+        if "LOGINDISABLED" in client.capabilities:
+            raise client.error("the server accepts no passwords, only OAuth, which is not supported here")
+        client.login(account.imap_user or account.address, password)
+        if "ID" in client.capabilities:  # without it, NetEase refuses to open folders: "Unsafe Login"
+            with suppress(imaplib.IMAP4.error):
+                client.xatom("ID", '("name" "imap-mcp-gateway")')
         return parse_folders(client.list()[1]), measure_inbox(client)
 
 
@@ -60,9 +66,14 @@ def measure_inbox(client: imaplib.IMAP4) -> str:
     report = ["INBOX:"]  # kept piece by piece, so that a stall loses nothing measured before it
     try:
         started = time.monotonic()
-        client.select("INBOX", readonly=True)
+        status, answer = client.select("INBOX", readonly=True)
+        if status != "OK":
+            raise client.error((answer[0] or b"cannot be opened").decode("utf-8", "replace"))
         uids = (client.uid("SEARCH", "ALL")[1][0] or b"").split()
         report.append(f" {len(uids)} messages, search {time.monotonic() - started:.1f}s")
+        if uids:  # some providers show only the last 30 days unless told otherwise
+            arrived = imaplib.Internaldate2tuple(client.uid("FETCH", uids[0].decode(), "(INTERNALDATE)")[1][0] or b"")
+            report.append(f", oldest from {time.strftime('%Y-%m-%d', arrived)}" if arrived else "")
         for count, what, item in ((500, "dates", "(INTERNALDATE)"), (25, "headers", "(BODY.PEEK[HEADER])")):
             if chosen := uids[-count:]:
                 started = time.monotonic()
@@ -97,7 +108,7 @@ def log_in_to_smtp(account: Account, password: str) -> None:
     with client:
         if account.smtp_starttls:
             client.starttls(context=tls)
-        client.login(account.address, password)
+        client.login(account.smtp_user or account.address, password)
 
 
 def _engine(config: Config, *args: str, stdin: str | None = None) -> dict:
@@ -113,6 +124,12 @@ def _engine(config: Config, *args: str, stdin: str | None = None) -> dict:
     return document["data"]
 
 
+LOGIN_HINT = (
+    "Many providers want a separate password for mail clients here, not the one for their website, and IMAP has to be\n"
+    "turned on there first. See https://github.com/OGtwelve/imap-mcp-gateway/blob/main/docs/mail-servers.md"
+)
+
+
 def setup_mailbox(config: Config) -> None:
     """Check every login first, then rebuild the engine's settings from the config file."""
     ready = []
@@ -121,7 +138,7 @@ def setup_mailbox(config: Config) -> None:
         try:
             folders, speed = list_folders(account, password)
         except (OSError, imaplib.IMAP4.error) as e:
-            sys.exit(f"{account.name}: login failed: {e}")
+            sys.exit(f"{account.name}: login failed: {e}\n{LOGIN_HINT}")
         print(f"{account.name}: login works. Folders on the server:")
         for name in folders:
             print(f"  {'[readable]' if account.can_read(name) else '          '} {name}")
@@ -164,13 +181,15 @@ def setup_mailbox(config: Config) -> None:
         if account.can_send:
             grants, passwords = "draft,send", passwords * 2
             sending = ["--smtp-host", account.smtp_host, "--smtp-port", str(account.smtp_port)]
+            sending += ["--smtp-user", account.smtp_user or account.address]
             sending += ["--smtp-ssl" if account.smtp_tls and not account.smtp_starttls else "--no-smtp-ssl"]
             sending += ["--smtp-starttls"] * account.smtp_starttls
             sending += ["--sent-folder", sent] if sent else ["--no-save-to-sent"]
         _engine(
             config, "account", "add", account.name, "--email", account.address,
             "--full-name", account.sender_name or account.address,
-            "--imap-host", account.imap_host, "--imap-port", str(account.imap_port), "--imap-user", account.address,
+            "--imap-host", account.imap_host, "--imap-port", str(account.imap_port),
+            "--imap-user", account.imap_user or account.address,
             tls, "--allowed-mutations", grants, "--drafts-mailbox", drafts, *sending, "--password-stdin",
             stdin=passwords,
         )  # fmt: skip
@@ -262,7 +281,7 @@ async def _count_copies(
 
 async def _check(config: Config) -> bool:
     good = True
-    search = MailSearch(ImapEngine(config.engine_home, config.search_encoding))
+    search = MailSearch(ImapEngine(config.engine_home, config.search_encoding), no_words=config.no_words)
     for account in config.accounts.values():
         try:
             engine = ImapEngine(config.engine_home, config.search_encoding)
@@ -301,7 +320,7 @@ async def _check(config: Config) -> bool:
                 print(f"{where}: subject search {'works' if right else 'FAILED'}, done {how} ({_since(started)})")
                 good = good and right
                 for condition, name in (("text", "message text"), ("seen", "unread messages")):
-                    if await search.ignores(base, condition):
+                    if await search.distrusts(base, condition):
                         print(f"{where}: the mail server cannot search {name}; ChatGPT is told so")
             except EngineError as e:
                 good = False

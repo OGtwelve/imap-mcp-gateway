@@ -1,3 +1,4 @@
+import imaplib
 import smtplib
 
 import pytest
@@ -24,11 +25,14 @@ class StalledInbox:
 
     state = "AUTH"
 
-    def select(self, *_, **__): ...
+    def select(self, *_, **__):
+        return "OK", [b"3"]
 
     def uid(self, command, *_):
-        if command == "FETCH":
+        if command == "FETCH" and _[0] != "1":
             raise TimeoutError("timed out")
+        if command == "FETCH":
+            return "OK", [b'1 (UID 1 INTERNALDATE "05-Nov-2026 08:00:00 +0000")']
         return "OK", [b"1 2 3"]
 
     def shutdown(self): ...
@@ -37,8 +41,40 @@ class StalledInbox:
 def test_a_stalled_inbox_is_reported_and_does_not_stop_setup():
     client = StalledInbox()
     report = measure_inbox(client)
-    assert report.startswith("INBOX: 3 messages, search") and report.endswith("then stopped: timed out")
+    assert report.startswith("INBOX: 3 messages, search")
+    assert report.endswith(", oldest from 2026-11-05 then stopped: timed out")
     assert client.state == "LOGOUT"
+
+
+def test_a_refused_inbox_is_not_reported_as_empty():
+    client = StalledInbox()
+    client.error = imaplib.IMAP4.error
+    client.select = lambda *_, **__: ("NO", [b"SELECT Unsafe Login. Please contact kefu@188.com for help"])
+    assert measure_inbox(client).startswith("INBOX: then stopped: SELECT Unsafe Login")
+
+
+# Folder names seen at QQ, NetEase, Alibaba and Feishu, without marks.
+@pytest.mark.parametrize("names,drafts,sent", [
+    (["INBOX", "Sent Messages", "Drafts", "Deleted Messages", "Junk"], "Drafts", "Sent Messages"),
+    (["INBOX", "草稿箱", "已发送", "已删除", "垃圾邮件"], "草稿箱", "已发送"),
+    (["INBOX", "草稿", "已发送", "已删除邮件", "垃圾邮件"], "草稿", "已发送"),
+])
+def test_folders_of_chinese_providers(names, drafts, sent):
+    folders = dict.fromkeys(names, [])
+    assert (pick("", DRAFTS, folders), pick("", SENT, folders)) == (drafts, sent)
+
+
+@pytest.mark.parametrize("host,expected", [
+    ("imap.163.com", True), ("IMAP.126.com", True), ("imap.yeah.net", True), ("imap.vip.163.com", True),
+    ("imap.188.com", True), ("imap.qiye.163.com", False), ("imap.qq.com", False), ("imap.163.com.example", False),
+])
+def test_netease_is_never_asked_for_words(tmp_path, host, expected):
+    path = tmp_path / "c.toml"
+    path.write_text(
+        'public_url = "https://m.example"\nstate_dir = "/x"\nengine = "imap"\n'
+        f'[accounts.main]\naddress = "a@b.c"\nimap_host = "{host}"\n'
+    )
+    assert load(path).no_words == ({"main"} if expected else set())
 
 
 def test_marked_drafts_folder_wins_over_a_name():
