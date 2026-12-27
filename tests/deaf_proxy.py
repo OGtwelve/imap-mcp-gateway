@@ -20,7 +20,7 @@ async def serve(port: int, upstream: int, seconds_per_header: float, mute: bool 
             while line := await reader.readline():
                 tag, _, command = line.partition(b" ")
                 identified = identified or command.upper().startswith(b"ID (")
-                if not identified and re.match(rb"(SELECT|EXAMINE|STATUS)\b", command, re.I):
+                if not identified and re.match(rb"(SELECT|EXAMINE|STATUS|APPEND)\b", command, re.I):
                     writer.write(tag + b" NO SELECT Unsafe Login. Please contact kefu@188.com for help\r\n")
                     continue
                 if re.match(rb"\S+ UID SEARCH ", line, re.I):

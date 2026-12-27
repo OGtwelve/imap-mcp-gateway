@@ -53,7 +53,7 @@ def test_a_refused_inbox_is_not_reported_as_empty():
     assert measure_inbox(client).startswith("INBOX: then stopped: SELECT Unsafe Login")
 
 
-# Folder names seen at QQ, NetEase, Alibaba and Feishu, without marks.
+# QQ, NetEase, and other common Chinese names, all without marks.
 @pytest.mark.parametrize("names,drafts,sent", [
     (["INBOX", "Sent Messages", "Drafts", "Deleted Messages", "Junk"], "Drafts", "Sent Messages"),
     (["INBOX", "草稿箱", "已发送", "已删除", "垃圾邮件"], "草稿箱", "已发送"),

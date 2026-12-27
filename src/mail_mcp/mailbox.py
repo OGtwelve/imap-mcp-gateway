@@ -15,6 +15,7 @@ import sys
 import time
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
+from importlib.metadata import version
 
 from .config import Account, Config
 from .engine import EngineError, ImapEngine, engine_env
@@ -57,7 +58,7 @@ def list_folders(account: Account, password: str) -> tuple[dict[str, list[bytes]
         client.login(account.imap_user or account.address, password)
         if "ID" in client.capabilities:  # without it, NetEase refuses to open folders: "Unsafe Login"
             with suppress(imaplib.IMAP4.error):
-                client.xatom("ID", '("name" "imap-mcp-gateway")')
+                client.xatom("ID", f'("name" "imap-mcp-gateway" "version" "{version("imap-mcp-gateway")}")')
         return parse_folders(client.list()[1]), measure_inbox(client)
 
 

@@ -130,6 +130,33 @@ def test_a_server_that_refuses_words_is_replaced():
     assert ids(ask(searcher(server), subject="发票", page_size=5)) == expected(server, "发票")[:5]
 
 
+def test_a_server_that_hangs_on_words_is_not_asked_twice():
+    server = Server(deaf=())
+    answer = server.call
+
+    async def hang(tool, args):
+        if args.get("subject"):
+            await asyncio.sleep(60)
+        return await answer(tool, args)
+
+    server.call = hang
+    search = searcher(server, budget=0.5)
+    with pytest.raises(EngineError, match="call again"):
+        ask(search, subject="Report 7")
+    assert ids(ask(search, subject="发票", page_size=1)) == expected(server, "发票")[:1]
+
+
+def test_one_slow_answer_does_not_discredit_a_good_server():
+    server = Server(deaf=())
+    search = searcher(server, budget=0.5)
+    ask(search, subject="发票")
+    server.delay = 1
+    with pytest.raises(EngineError, match="did not answer"):
+        ask(search, subject="发票")
+    server.delay = 0
+    assert ask(search, subject="发票")["total"] == 20
+
+
 def test_a_mailbox_with_only_chinese_subjects_can_still_be_tested():
     for mute, answered_by_server in ((WORDS, False), ((), True)):
         server = Server(count=30, deaf=(), mute=mute)

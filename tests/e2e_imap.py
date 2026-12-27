@@ -178,6 +178,9 @@ def main():
                     listed = call("search_messages", netease)["structuredContent"]["emails"]
                     [plain] = [m["email_id"] for m in listed if m["subject"] == "Plain ascii"]
                     assert "hello" in str(call("read_message", netease | {"email_id": plain}))
+                    draft = {"account": "netease", "to": ["new@example.net"], "subject": "Reply", "body": "Hi"}
+                    saved = call("save_draft", draft)
+                    assert not saved.get("isError") and saved["structuredContent"]["mailbox"] == "Drafts", saved
 
                 def ignored_words_across_days():
                     shifts = deaf | {"folder": "Dates", "subject": "shift"}
@@ -219,7 +222,8 @@ def main():
         assert '"tool": "save_draft"' in logs, logs
         assert "季度" not in logs and token not in logs and "收到" not in logs
         imap.select("Drafts", readonly=True)
-        raw = imap.fetch("1", "(FLAGS RFC822)")[1]
+        [reply] = imap.search(None, "HEADER", "In-Reply-To", '""')[1][0].split()
+        raw = imap.fetch(reply, "(FLAGS RFC822)")[1]
         assert b"\\Draft" in raw[0][0] and b"new@example.net" in raw[0][1] and b"In-Reply-To" in raw[0][1]
         assert b'filename="a.txt"' in raw[0][1], raw
         imap.select("AI", readonly=True)

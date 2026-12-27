@@ -95,7 +95,7 @@ Use the name of your own server. Its certificate must be valid. If it wants a lo
 The menus are in Chinese.
 
 1. Log in at [mail.qq.com](https://mail.qq.com/) and open 设置 → 账号与安全 → 安全设置. In the old design it is under
-   设置 → 账号.
+   设置 → 账号 or 账户.
 2. Turn on IMAP/SMTP and select 生成授权码. QQ shows the authorization code only once.
 3. If there is a choice of how much mail clients can see (收取选项), select 全部. Otherwise old mail may be missing.
 4. Use `imap.qq.com` with port 993 and `smtp.qq.com` with port 465. Enter the authorization code as the mail password.

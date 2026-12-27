@@ -70,8 +70,10 @@ class MailSearch:
             async with asyncio.timeout(self._budget):
                 result = await self._ask_server(args, words)
         except TimeoutError:
+            for condition in words:  # it may hang on words, so if that was not known yet, compare here from now on
+                self._wrong.setdefault((args["account_name"], condition), True)
             raise EngineError(
-                "the mail server did not answer in time; choose a shorter period with since and before"
+                "the mail server did not answer in time; call again, or choose a shorter period with since and before"
             ) from None
         return result or await self._scan(args, words, deadline)
 
