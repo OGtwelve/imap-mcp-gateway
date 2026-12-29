@@ -8,10 +8,10 @@ import aioimaplib
 import pytest
 
 from mail_mcp import watch
-from mail_mcp.config import load
+from mail_mcp.config import Account, load
 from mail_mcp.events import DeliveryError, Position, Store, Subscription
 from mail_mcp.mailbox import decode_folder
-from mail_mcp.watch import LoginRefused, NewMail, Watcher, parse_fetch, quote_folder
+from mail_mcp.watch import ImapFolder, LoginRefused, NewMail, Watcher, WatchError, parse_fetch, quote_folder
 
 SECRET = "whsec_" + base64.b64encode(b"k" * 32).decode()
 
@@ -320,6 +320,76 @@ def test_a_lost_connection_is_opened_again(rig, monkeypatch, caplog):
     unexpected = "unexpected answer from the mail server"
     assert reasons == [unexpected, "timeout", "connection lost", "ZeroDivisionError"]
     assert "private text" not in caplog.text
+
+
+class SmallServer:
+    """Just enough IMAP for one connection, to say things at an awkward moment."""
+
+    def __init__(self, login="OK done", late=False):
+        self.login, self.late, self.fetches = login, late, 0
+
+    async def __aenter__(self):
+        self.server = await asyncio.start_server(self.serve, "127.0.0.1", 0)
+        port = self.server.sockets[0].getsockname()[1]
+        return Account("main", "owner@example.com", None, "127.0.0.1", port, False)
+
+    async def __aexit__(self, *_):
+        self.server.close()
+
+    async def serve(self, reader, writer):
+        say = lambda *lines: writer.write(b"".join(line.encode() + b"\r\n" for line in lines))
+        say("* OK ready")
+        while line := (await reader.readline()).decode():
+            tag, command = line.split()[0], " ".join(line.split()[1:3]).upper()
+            if command.startswith("CAPABILITY"):
+                say("* CAPABILITY IMAP4rev1 IDLE", f"{tag} OK done")
+            elif command.startswith("LOGIN"):
+                say(f"{tag} {self.login}")
+            elif command.startswith("EXAMINE"):
+                say("* 0 EXISTS", "* OK [UIDVALIDITY 7] ok", "* OK [UIDNEXT 1] ok", f"{tag} OK done")
+            elif command == "UID FETCH":
+                self.fetches += 1
+                if self.fetches == 1:  # the message arrives just after the server looked, and is reported only once
+                    say("* 1 EXISTS", f"{tag} OK done")
+                else:
+                    say("* 1 FETCH (UID 1 BODY[HEADER.FIELDS (FROM)] {17}", "From: a@b.example", ")", f"{tag} OK done")
+            elif command.startswith("IDLE"):
+                say("+ idling")
+                await reader.readline()
+                say(f"{tag} OK done")
+            else:
+                say(f"{tag} OK done")
+
+
+def test_mail_reported_during_a_look_is_not_left_waiting():
+    async def check():
+        async with SmallServer() as account:
+            folder = await ImapFolder.open(account, "secret", "INBOX")
+            assert await folder.newer_than(0) == []
+            await asyncio.wait_for(folder.wait(60), 3)
+            assert [m.uid for m in await folder.newer_than(0)] == [1]
+            await folder.close()
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    "answer,error",
+    [
+        ("NO [AUTHENTICATIONFAILED] wrong password", LoginRefused),
+        ("NO LOGIN failed", LoginRefused),
+        ("NO [UNAVAILABLE] Maximum number of connections exceeded", WatchError),
+        ("NO [LIMIT] too many", WatchError),
+    ],
+)
+def test_a_busy_server_is_not_taken_for_a_wrong_password(answer, error):
+    async def check():
+        async with SmallServer(login=answer) as account:
+            with pytest.raises(WatchError) as caught:
+                await ImapFolder.open(account, "secret", "INBOX")
+            assert type(caught.value) is error
+
+    asyncio.run(check())
 
 
 def test_folder_names_are_encoded_for_the_server():

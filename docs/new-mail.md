@@ -48,7 +48,7 @@ Your dot turns your words into these filters. Your server applies them, so mail 
 
 - Mail that arrives shortly after a notification is collected and sent as one, at most every 30 seconds.
 - If your server was off, it catches up when it starts again. It repeats a failed notification until ChatGPT accepts it.
-- Some mail servers do not report new mail by themselves. Your server then asks every 20 seconds.
+- Your server also looks by itself every 20 to 25 seconds, because some mail servers report new mail late or not at all.
 - Your server stores how far it has got, not the messages. It also stores ChatGPT's callback address and signing key
   until the subscription ends. `sudo mail-mcp-admin revoke` deletes them.
 - A dot that is woken by mail works without you watching. Read about

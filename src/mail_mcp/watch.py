@@ -13,6 +13,7 @@ import logging
 import re
 import sqlite3
 import ssl
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -24,11 +25,14 @@ from typing import Any, Protocol
 import aioimaplib
 
 from .config import Account, Config, listed
+from .engine import engine_env
 from .events import EVENT, DeliveryError, Position, Post, Store, Subscription, deliver
 
 audit = logging.getLogger("mail_mcp.audit")
 
-RECHECK = 60  # seconds after which a folder is looked at even if the server reported nothing
+# Seconds after which a folder is looked at even if the server reported nothing. Below 30, because Dovecot 2.4 then puts
+# a waiting connection to sleep, and says nothing about a message that arrives at that moment.
+RECHECK = 25
 POLL = 20  # the same for servers without IDLE
 GAP = 30  # at least this long between two events of one subscription; what arrives meanwhile goes into the next one
 MAX_LISTED = 20  # messages named in one event
@@ -38,6 +42,7 @@ LOGIN_REFUSED = 900  # providers lock accounts that keep trying
 COMMAND_TIMEOUT, FETCH_TIMEOUT = 30, 120
 
 FIELDS = "FROM SUBJECT LIST-ID LIST-UNSUBSCRIBE PRECEDENCE AUTO-SUBMITTED"
+_BUSY = (b"[UNAVAILABLE]", b"[LIMIT]", b"[INUSE]", b"[SERVERBUG]")  # RFC 5530 and 9051: not about the password
 _ROBOT = re.compile(r"(?:no|do-?not)[-_.]?reply.*|mailer-daemon|notifications?", re.IGNORECASE)
 
 
@@ -79,6 +84,19 @@ class ImapFolder:
         self._account, self._client = account, client
         self.validity = self.last = 0
         self.how = ""
+        self._news = False  # the server reported a new message since the last look
+        self._listen()
+
+    def _listen(self) -> None:
+        """Notice every report of new mail. The library drops those that arrive while it waits for something else."""
+        protocol = self._client.protocol
+        passed_on = protocol._untagged_response
+
+        def notice(line: bytes) -> Any:
+            self._news = self._news or bool(re.match(rb"\* \d+ EXISTS", line))
+            return passed_on(line)
+
+        protocol._untagged_response = notice
 
     @classmethod
     async def open(cls, account: Account, password: str, name: str) -> "ImapFolder":
@@ -100,6 +118,8 @@ class ImapFolder:
     async def _log_in(self, password: str) -> None:
         answer = await self._client.login(self._account.imap_user or self._account.address, password)
         if answer.result != "OK":
+            if any(code in line.upper() for line in answer.lines for code in _BUSY):
+                raise WatchError("mail server is busy or has too many connections")
             raise LoginRefused("login refused")
         await self._client.protocol.capability()  # some servers offer more after the login
         if self._client.has_capability("ID"):  # without it, NetEase refuses to open folders: "Unsafe Login"
@@ -127,18 +147,18 @@ class ImapFolder:
 
     async def wait(self, seconds: float) -> None:
         """Return after a while, or as soon as the server reports a new message."""
+        if self._news:  # it did so during the last look, which may have missed it
+            return
         idle = await self._start_idle() if self.how == "push" else None
         if idle is None:
             await asyncio.sleep(min(seconds, POLL))
         else:
             ends = time.monotonic() + min(seconds, RECHECK)
             try:
-                while (left := ends - time.monotonic()) > 0 and not idle.done():
+                while (left := ends - time.monotonic()) > 0 and not idle.done() and not self._news:
                     # Short steps, because a connection that is gone reports nothing here.
                     with contextlib.suppress(TimeoutError):
-                        lines = await self._client.wait_server_push(timeout=min(left, 5))
-                        if isinstance(lines, list) and any(b"EXISTS" in line for line in lines):
-                            break
+                        await self._client.wait_server_push(timeout=min(left, 5))
                     self._check_connection()
             finally:
                 self._client.idle_done()
@@ -161,6 +181,7 @@ class ImapFolder:
             raise WatchError("connection lost")
 
     async def newer_than(self, uid: int) -> list[NewMail]:
+        self._news = False
         # By UID range, because some servers ignore the conditions of a search. "n:*" always includes the last message.
         return sorted((m for m in await self._fetch(f"{uid + 1}:*") if m.uid > uid), key=lambda m: m.uid)
 
@@ -406,17 +427,37 @@ class Watcher:
 
 def imap_opener(config: Config) -> Callable[[Account, str], Any]:
     async def open_folder(account: Account, name: str) -> ImapFolder:
-        return await ImapFolder.open(account, stored_password(config, account), name)
+        return await ImapFolder.open(account, await stored_password(config, account), name)
 
     return open_folder
 
 
-def stored_password(config: Config, account: Account) -> str:
-    """Ask the engine's store, so that the password is kept in one place only."""
-    from mcp_email_server.managed import ManagedCatalog, ManagedCatalogError
+_ASK_ENGINE = """
+import sys
+from pathlib import Path
+from mcp_email_server.managed import ManagedCatalog
+account = ManagedCatalog(Path(sys.argv[1])).load_account(sys.argv[2])
+sys.stdout.write(account.incoming.password.get_secret_value())
+"""
 
+
+async def stored_password(config: Config, account: Account) -> str:
+    """Ask the engine's store, so that the password is kept in one place only.
+
+    As everywhere, the engine's code runs in a process of its own. It reads the home folder, which may be out of reach.
+    """
+    home = config.engine_home
+    command = [sys.executable, "-c", _ASK_ENGINE, str(home / "engine.sqlite3"), account.name]
+    quiet = {"stdout": asyncio.subprocess.PIPE, "stderr": asyncio.subprocess.DEVNULL}
     try:
-        stored = ManagedCatalog(config.engine_home / "engine.sqlite3").load_account(account.name)
-    except (OSError, ManagedCatalogError):
+        child = await asyncio.create_subprocess_exec(*command, env=engine_env(home), cwd=home, **quiet)
+    except FileNotFoundError:
         raise LoginRefused("no stored password; run setup-mailbox") from None
-    return stored.incoming.password.get_secret_value()
+    try:
+        password = (await asyncio.wait_for(child.communicate(), COMMAND_TIMEOUT))[0].decode()
+    finally:
+        if child.returncode is None:
+            child.kill()
+    if child.returncode or not password:
+        raise LoginRefused("no stored password; run setup-mailbox")
+    return password
