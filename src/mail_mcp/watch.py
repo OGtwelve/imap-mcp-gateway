@@ -30,8 +30,8 @@ from .events import EVENT, DeliveryError, Position, Post, Store, Subscription, d
 
 audit = logging.getLogger("mail_mcp.audit")
 
-# Seconds after which a folder is looked at even if the server reported nothing. Below 30, because Dovecot 2.4 then puts
-# a waiting connection to sleep, and says nothing about a message that arrives at that moment.
+# Seconds after which a folder is looked at even if the server reported nothing. Reports can be missing: Dovecot can put
+# waiting connections to sleep (imap_hibernate_timeout), and is silent about a message that arrives at that moment.
 RECHECK = 25
 POLL = 20  # the same for servers without IDLE
 GAP = 30  # at least this long between two events of one subscription; what arrives meanwhile goes into the next one
@@ -148,6 +148,7 @@ class ImapFolder:
     async def wait(self, seconds: float) -> None:
         """Return after a while, or as soon as the server reports a new message."""
         if self._news:  # it did so during the last look, which may have missed it
+            self._news = False  # only once: if nobody looks, the next wait has to be a real one
             return
         idle = await self._start_idle() if self.how == "push" else None
         if idle is None:

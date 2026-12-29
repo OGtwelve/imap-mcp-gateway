@@ -45,7 +45,7 @@ As of December 2026. The project is young.
 | 📤 [Send mail](docs/sending.md) | ✅ In use with Tencent Exmail and ChatGPT Plus |
 | 📎 [Attach files](docs/sending.md#attachments) | ✅ Works with Tencent Exmail and ChatGPT Plus. For PDF, Office files and images, your server must be able to reach OpenAI's file hosts |
 | ⏰ [Hourly check for new mail](docs/new-mail.md#a-check-every-hour) | ✅ In use with a dot |
-| ⚡ [Instant notifications](docs/new-mail.md#instant-notifications) | 🆕 Works with a dot and a test mailbox. Not from mainland China |
+| ⚡ [Instant notifications](docs/new-mail.md#instant-notifications) | 🆕 Works with a dot and a test mailbox. Not from mainland China. Whether ChatGPT renews it each day is [not confirmed yet](docs/new-mail.md#instant-notifications) |
 
 **Mailboxes**
 

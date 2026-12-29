@@ -41,7 +41,7 @@ conftest.BASE = BASE
 SECRET = "whsec_" + base64.b64encode(b"k" * 32).decode()
 CHINESE = "工作 & 客户"
 watch.POLL, watch.GAP, watch.RETRY, watch.RECONNECT = 1, 3, (1, 1, 1), (0.5, 1)
-watch.RECHECK = 4  # below imap_hibernate_timeout of the test server, as the real value is below Dovecot's default
+watch.RECHECK = 4  # the test server puts connections to sleep after 5 s, and may then report a message late
 
 
 class Relay:

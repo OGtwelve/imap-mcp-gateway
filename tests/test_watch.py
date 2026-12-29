@@ -373,6 +373,25 @@ def test_mail_reported_during_a_look_is_not_left_waiting():
     asyncio.run(check())
 
 
+def test_mail_that_nobody_listens_for_does_not_hold_up_the_server(rig):
+    async def check():
+        async with SmallServer() as account:
+            folder = await ImapFolder.open(account, "secret", "INBOX")
+            await folder.newer_than(0)  # new mail is reported, and the last subscription ends right then
+
+            async def opened(*_):
+                return folder
+
+            rig.watcher.open_folder = opened
+            watching = asyncio.create_task(rig.watcher._watch("main", "INBOX"))
+            await asyncio.sleep(0.3)  # would never return if the watch did not pause
+            assert not watching.done() and folder._client.has_pending_idle()
+            watching.cancel()
+            await asyncio.gather(watching, return_exceptions=True)
+
+    asyncio.run(check())
+
+
 @pytest.mark.parametrize(
     "answer,error",
     [
