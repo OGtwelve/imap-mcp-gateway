@@ -16,13 +16,15 @@
   records subjects, bodies or search text. Subjects and senders fetched for a search are kept in memory to speed up
   the next one, and are not written to disk.
 
-What it does **not** protect against:
+## What it does not protect against
 
 - **Everything ChatGPT reads is sent to OpenAI.** On personal plans, check "Improve the model for everyone" first.
 - **Prompt injection.** A message can contain instructions aimed at the model. This server limits what it can do
   *here*, not what ChatGPT can do with its other tools. If your inbox receives sign-in codes or password resets,
   consider a folder limit. If you set up sending, such a message could also make ChatGPT send mail. To limit who it
   can write to, set `send_to`.
+- **A dot that works alone.** With [instant notifications](new-mail.md#instant-notifications), any message can wake
+  your dot while you are away, and its sender and subject go to OpenAI at once. Let it report to you rather than act.
 
 ## Login password and verification code
 

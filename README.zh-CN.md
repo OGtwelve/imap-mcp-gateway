@@ -22,12 +22,13 @@
 - 🔎 「找一下示例公司十月份发来的发票。」
 - 📝 「写一封礼貌的回复草稿，说我们要到周五才能给。」
 - 📎 「把这个表格做成 CSV 文件，发给 colleague@example.com。」
-- ⏰ 「每小时检查一次，只告诉我重要的邮件。」（配合 [dots](https://learn.chatgpt.com/docs/dots)）
+- ⚡ 「客户一来信就告诉我，订阅邮件不用管。」（配合 [dots](https://learn.chatgpt.com/docs/dots)）
 
 ## ✨ 为什么用它
 
-- 🌏 **专治没有 ChatGPT 插件的邮箱**：企业微信邮箱（腾讯企业邮）、QQ 邮箱、网易 163、自建邮箱等
-- 🏠 **服务器和密码都是你的**：邮箱密码只存在你的服务器上，ChatGPT 看不到
+- ⚡ **来了新邮件，立刻叫醒 dot**：服务器先过滤，垃圾通知吵不到它。服务器要在中国大陆以外
+- 🏠 **服务器和密码都是你的**：邮箱密码只存在你的服务器上，ChatGPT 看不到，也没有每月次数限制
+- 🌏 **摸清了国内邮箱的脾气**：企业微信邮箱（腾讯企业邮）、QQ 邮箱、网易 163 都有详细步骤
 - 🔐 **只有你能用**：登录要密码加动态验证码（TOTP），而且只接受一个 ChatGPT 连接
 - 🧯 **删不了、也移动不了邮件**：根本没有这样的工具
 - 🔕 **屏蔽吵闹的发件人**：不打扰你，但照样搜得到
@@ -43,8 +44,8 @@
 | 📝 保存草稿 | ✅ 已在腾讯企业邮和 ChatGPT Plus 上测试过 |
 | 📤 [发送邮件](docs/sending.zh-CN.md) | ✅ 已在腾讯企业邮和 ChatGPT Plus 上使用 |
 | 📎 [附件](docs/sending.zh-CN.md#附件) | ✅ 已在腾讯企业邮和 ChatGPT Plus 上测试过；PDF、Office 文件和图片需要服务器能连上 OpenAI 的文件地址 |
-| ⏰ [每小时检查新邮件](docs/new-mail.zh-CN.md) | ✅ 已在 dot 上使用 |
-| ⚡ [实时通知](docs/new-mail.zh-CN.md#还不能用的实时通知) | ❌ 还不行 |
+| ⏰ [每小时检查新邮件](docs/new-mail.zh-CN.md#每小时检查一次) | ✅ 已在 dot 上使用 |
+| ⚡ [实时通知](docs/new-mail.zh-CN.md#实时通知) | 🆕 已在 dot 和测试邮箱上跑通；中国大陆的服务器用不了 |
 
 **支持的邮箱**
 
@@ -59,6 +60,8 @@
 [![iCloud 邮箱：有官方插件](https://img.shields.io/badge/iCloud_邮箱-有官方插件-1d4fd7)](https://chatgpt.com/plugins/plugin_connector_6a99cb6846448190875813bf1e8e5504)
 
 **用的是 Gmail、Outlook 或 iCloud？** 点上面的标签，直接打开 ChatGPT 官方插件，也可以在 [chatgpt.com/plugins](https://chatgpt.com/plugins) 里找；不需要服务器。其他标签会跳到开启步骤。
+
+**没有服务器？** 同一个页面里也有别的公司做的托管插件，支持任意 IMAP 邮箱，但邮箱密码要存在他们那里。
 
 「应该可用」是指服务器能连上，但还没有人用真实邮箱反馈过。试过的话，欢迎[提个 issue](https://github.com/OGtwelve/imap-mcp-gateway/issues)。各家的地址和密码填法见[邮箱服务器](docs/mail-servers.zh-CN.md#常见邮箱)。
 
@@ -155,7 +158,7 @@ flowchart LR
 
 - 📮 [邮箱服务器](docs/mail-servers.zh-CN.md)：常见邮箱的地址、换邮箱、同时用多个、已知限制
 - 📤 [发送邮件](docs/sending.zh-CN.md)：开启发信、附件、已发送副本
-- 🔔 [新邮件](docs/new-mail.zh-CN.md)：每小时检查、屏蔽发件人、实时通知的进展
+- 🔔 [新邮件](docs/new-mail.zh-CN.md)：实时通知、每小时检查、屏蔽发件人
 - 🔒 [安全设计](docs/security.zh-CN.md)：登录密码和动态验证码（TOTP）、防得住什么、防不住什么
 
 [MIT](LICENSE) · 与 OpenAI、腾讯无关联 · 欢迎提 issue 和 PR

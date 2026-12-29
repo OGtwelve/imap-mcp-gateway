@@ -2,7 +2,70 @@
 
 # 新邮件
 
-## 现在能用的：每小时检查一次
+| | 实时通知 | 每小时检查一次 |
+| --- | --- | --- |
+| 多久知道 | 一般几秒内 | 最多晚一小时 |
+| 服务器在哪 | 必须在中国大陆以外 | 哪里都行 |
+| 谁来过滤 | 你的服务器，过滤完才叫醒 dot | ChatGPT，要先看完每封的发件人和主题 |
+
+## 实时通知
+
+0.10 版新增。服务器盯着文件夹，来了新邮件就叫醒你的 dot，用的是 ChatGPT 的 [MCP Events](https://developers.openai.com/plugins/build/mcp-events)。
+
+**怎么开启**
+
+1. 先看服务器能不能连上 ChatGPT：
+
+   ```bash
+   curl -sS -m 15 -w '\nhttp=%{http_code}\n' -X POST -H 'content-type: application/json' -d '{}' https://connectors.api.openai.com/
+   ```
+
+   出现 `Invalid URL` 和 `http=404` 就是正常。出现 `unsupported_country_region_territory`、拦截页或超时，说明这台服务器用不了。
+2. 在 `/etc/mail-mcp/config.toml` 里、`[accounts.main]` 上方，把 `events` 设为 `true`，再运行 `sudo systemctl restart mail-mcp`。
+3. 之前已经连过 ChatGPT 的，在 [chatgpt.com/plugins](https://chatgpt.com/plugins) 打开这个连接，点 **Refresh**。
+4. 告诉 dot 你想知道什么：
+
+> 订阅 mail.received 事件。订阅邮件、自动通知，还有 example.net 发来的都不用管。来了新邮件就告诉我发件人、主题，以及要不要回复。不要自己回复。
+
+**过滤**
+
+dot 会把你说的话变成下面这些条件，由你的服务器执行，所以被排除的邮件不会叫醒它。
+
+| 条件 | 作用 |
+| --- | --- |
+| `ignore_from` | 忽略这些邮箱地址或整个域名 |
+| `only_from` | 只通知这些邮箱地址或域名 |
+| `people_only` | 忽略订阅、通知等程序自动发的邮件；登录验证码和收据往往也算 |
+| `folder` | 盯收件箱以外的文件夹 |
+
+[屏蔽的发件人](#屏蔽发件人)永远不会触发通知。
+
+**你可能想知道**
+
+- 刚通知过又来的邮件会合并成一条，最多每 30 秒一条。
+- 服务器停过机的话，启动后会补上。没送到的通知会一直重试，直到 ChatGPT 收下。
+- 有些邮件服务器不会主动报告新邮件，这时改为每 20 秒查一次。
+- 服务器只记进度，不存邮件。订阅期间还会存 ChatGPT 的回调地址和签名密钥，`sudo mail-mcp-admin revoke` 会删掉它们。
+- 被邮件叫醒的 dot 干活时你不在旁边。让它自动回信之前，请先看[邮件里可能藏着指令](security.zh-CN.md#它防不住什么)。
+
+**测试到什么程度**
+
+| 环节 | 2026 年 12 月的结果 |
+| --- | --- |
+| 美国的服务器 + ChatGPT Plus + dot | 可以。测试通知发出约 1 秒后，dot 就收到了 |
+| 盯邮箱 | 用测试邮件服务器（Dovecot）一直走到了 dot：一两秒内就收到，被屏蔽的那封没有通知。也模拟过网易和不支持推送的服务器；还没有真实邮箱的反馈 |
+| ChatGPT 每天自动续订 | 还没确认。如果一天后没通知了，让 dot 重新订阅一次，也欢迎[提个 issue](https://github.com/OGtwelve/imap-mcp-gateway/issues) |
+| 中国大陆的服务器 | 不行。`connectors.api.openai.com` 在当地被解析成错误的地址 |
+| 同一台服务器经过 Cloudflare 上的[中转程序](../relay/README.md) | 不行。OpenAI 返回 `unsupported_country_region_territory` 或拦截页 |
+
+**收不到怎么办**
+
+- `sudo mail-mcp-admin test-event` 会给每个订阅发一封假邮件的通知。
+- `sudo journalctl -u mail-mcp | grep -E '"(watch|mcp_events)"'` 能看到有没有在盯、发了几封、忽略了几封，以及 ChatGPT 怎么回应的。
+
+## 每小时检查一次
+
+在哪里都能用，包括中国大陆的服务器。
 
 给 dot 一个长期任务，把示例里的发件人换成你自己的，也可以直接[屏蔽](#屏蔽发件人)：
 
@@ -18,24 +81,4 @@
 quiet_senders = ["noreply@example.com", "example.net"]   # 邮箱地址或整个域名
 ```
 
-之后像每小时检查这样直接列邮件时，会跳过它们，只说明跳过了几封；如果最新一页全是它们，会自动接着往前找。邮件都还在：按发件人、主题或正文里的词去查，照样能查到。
-
-## 还不能用的：实时通知
-
-ChatGPT 可以通过 [MCP Events](https://developers.openai.com/plugins/build/mcp-events) 订阅服务器的事件。网关已经提供 `mail.received` 事件，但目前只有 `sudo mail-mcp-admin test-event` 会发送，内容是一封假邮件的信息。盯邮箱和按发件人过滤都还没做，因为要先能送达：
-
-| 环节 | 2026 年 12 月的实测结果 |
-| --- | --- |
-| ChatGPT Plus 看到事件并申请订阅 | 可以 |
-| 中国大陆的服务器连接 ChatGPT 的回调地址 | 失败。`connectors.api.openai.com` 在当地被解析成错误的地址，订阅无法完成 |
-| 同一台服务器经过 Cloudflare 上位于美国的[中转程序](../relay/README.md) | 失败。OpenAI 返回 `unsupported_country_region_territory` 或拦截页 |
-| 中国大陆以外的服务器 | 还没试过真实订阅。从美国访问回调地址，应答正常 |
-
-如果你的服务器在中国大陆以外，可以试试：
-
-1. 在 `/etc/mail-mcp/config.toml` 里、`[accounts.main]` 上方加一行 `events = true`，已有这一行就直接改，再运行 `sudo systemctl restart mail-mcp`。
-2. 在 [chatgpt.com/plugins](https://chatgpt.com/plugins) 打开这个连接，点 **Refresh**，工具旁边应该出现事件 `mail.received`。
-3. 让 dot 订阅 `mail.received`，并在触发时告诉你。
-4. 运行 `sudo mail-mcp-admin test-event`，dot 应该会对测试邮件作出反应。
-
-哪一步不通，可以用 `sudo journalctl -u mail-mcp | grep mcp_events` 看走到了哪里。订阅存在期间，回调地址和签名密钥会存在你的服务器上，`sudo mail-mcp-admin revoke` 会删掉它们。
+之后它们不会触发实时通知。像每小时检查这样直接列邮件时，也会跳过它们，只说明跳过了几封；如果最新一页全是它们，会自动接着往前找。邮件都还在：按发件人、主题或正文里的词去查，照样能查到。

@@ -5,7 +5,8 @@ state_dir = "/var/lib/mail-mcp"
 # "fake" serves invented mail and never contacts a mail server. "imap" serves the real mailbox.
 engine = "fake"
 
-# Trial: let ChatGPT subscribe to new mail. For now only `mail-mcp-admin test-event` sends anything.
+# Let ChatGPT subscribe to new mail. Does not work from mainland China. Try it with: mail-mcp-admin test-event
+# https://github.com/OGtwelve/imap-mcp-gateway/blob/main/docs/new-mail.md
 events = false
 
 # Set to "quoted" only if `mail-mcp-admin check` says so.

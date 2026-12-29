@@ -22,12 +22,13 @@
 - 🔎 *"Find the invoice from Example Ltd. in October."*
 - 📝 *"Draft a polite reply: we need until Friday."*
 - 📎 *"Send this table to colleague@example.com as a CSV file."*
-- ⏰ *"Check every hour. Only tell me about mail that matters."*, with [dots](https://learn.chatgpt.com/docs/dots)
+- ⚡ *"Tell me as soon as a customer writes. Ignore newsletters."*, with [dots](https://learn.chatgpt.com/docs/dots)
 
 ## ✨ Why this one
 
-- 🌏 **For mailboxes without a ChatGPT plugin**, such as Tencent Exmail (WeCom mail), QQ Mail, 163 or your own server
-- 🏠 **Your server, your password.** The mail password stays there. ChatGPT never sees it
+- ⚡ **New mail wakes your dot.** Your server filters first, so noise does not wake it. Needs a server outside mainland China
+- 🏠 **Your server, your password.** The mail password stays there. ChatGPT never sees it, and there is no monthly limit
+- 🌏 **Knows the quirks of Chinese mailboxes**: steps for Tencent Exmail (WeCom mail), QQ Mail and NetEase 163
 - 🔐 **Only you.** Password plus authenticator code (TOTP), and only one ChatGPT connection is accepted
 - 🧯 **Cannot delete or move mail.** There is no tool for it
 - 🔕 **Mute noisy senders.** They stay searchable
@@ -43,8 +44,8 @@ As of December 2026. The project is young.
 | 📝 Save drafts | ✅ Works with Tencent Exmail and ChatGPT Plus |
 | 📤 [Send mail](docs/sending.md) | ✅ In use with Tencent Exmail and ChatGPT Plus |
 | 📎 [Attach files](docs/sending.md#attachments) | ✅ Works with Tencent Exmail and ChatGPT Plus. For PDF, Office files and images, your server must be able to reach OpenAI's file hosts |
-| ⏰ [Hourly check for new mail](docs/new-mail.md) | ✅ In use with a dot |
-| ⚡ [Instant notifications](docs/new-mail.md#what-does-not-work-yet-instant-notifications) | ❌ Not yet |
+| ⏰ [Hourly check for new mail](docs/new-mail.md#a-check-every-hour) | ✅ In use with a dot |
+| ⚡ [Instant notifications](docs/new-mail.md#instant-notifications) | 🆕 Works with a dot and a test mailbox. Not from mainland China |
 
 **Mailboxes**
 
@@ -60,6 +61,8 @@ As of December 2026. The project is young.
 
 **Gmail, Outlook or iCloud?** Select the badge to open the official plugin in ChatGPT, or find it at
 [chatgpt.com/plugins](https://chatgpt.com/plugins). It needs no server. The other badges lead to the setup steps.
+
+**No server?** The same page has hosted plugins from other companies for any IMAP mailbox. They store your mail password.
 
 "Should work" means that the server answers, but nobody has reported a real mailbox yet. Tried one? Please
 [open an issue](https://github.com/OGtwelve/imap-mcp-gateway/issues). Addresses and passwords for each are in
@@ -166,7 +169,7 @@ the public internet safely, for one person.
 
 - 📮 [Mail servers](docs/mail-servers.md): addresses of common providers, change the mailbox, use several, limits
 - 📤 [Send mail](docs/sending.md): turn it on, attachments, copies of sent mail
-- 🔔 [New mail](docs/new-mail.md): hourly check, mute senders, state of instant notifications
+- 🔔 [New mail](docs/new-mail.md): instant notifications, hourly check, mute senders
 - 🔒 [Safety model](docs/security.md): login password and TOTP code, what is protected and what is not
 
 ## 🤝 Develop

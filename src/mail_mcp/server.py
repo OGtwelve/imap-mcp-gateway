@@ -1,9 +1,11 @@
 """The MCP server ChatGPT sees: four tools, a fifth if sending is on, and one login page."""
 
+import asyncio
 import json
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager, suppress
 from typing import Annotated, Any
 from urllib.parse import parse_qs, urlparse
 
@@ -30,6 +32,7 @@ from .engine import Engine, EngineError
 from .events import EventsApi, Post, Poster, Store
 from .search import MailSearch
 from .sending import MailSender, NotSent, Outbox
+from .watch import Watcher, imap_opener
 
 audit = logging.getLogger("mail_mcp.audit")
 
@@ -347,7 +350,26 @@ def _add_events(mcp: FastMCP, app: Starlette, config: Config, security: Transpor
     guard = route.endpoint
     if not isinstance(guard, RequireAuthMiddleware):
         raise TypeError("the MCP endpoint is not behind the login check")
-    guard.app = EventsApi(guard.app, config, Store(config.state_dir), security, post)
+    store = Store(config.state_dir)
+    if config.engine != "imap":  # invented mail never changes, so there is nothing to watch
+        guard.app = EventsApi(guard.app, config, store, security, post)
+        return
+    watcher = Watcher(config, store, post, imap_opener(config))
+    guard.app = EventsApi(guard.app, config, store, security, post, watcher.changed.set)
+    inner = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(running: Starlette) -> AsyncIterator[Any]:
+        async with inner(running) as state:
+            task = asyncio.create_task(watcher.run())
+            try:
+                yield state
+            finally:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+
+    app.router.lifespan_context = lifespan
 
 
 class RefusalLog:

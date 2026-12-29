@@ -138,6 +138,11 @@ def test_a_callback_that_fails_the_check_is_not_stored(e, callback, caplog, answ
         {"arguments": {"account": "other"}},
         {"arguments": {"folder": 5}},
         {"arguments": {"unknown": "x"}},
+        {"arguments": {"ignore_from": "example.com"}},
+        {"arguments": {"ignore_from": ["*"]}},
+        {"arguments": {"ignore_from": ["Ann <ann@example.com>"]}},
+        {"arguments": {"only_from": ["example.com"] * 101}},
+        {"arguments": {"people_only": "yes"}},
         {"arguments": []},
         {"delivery": None},
         {"delivery": {"mode": "poll", "url": URL, "secret": SECRET}},
@@ -163,6 +168,12 @@ def test_a_callback_that_fails_the_check_is_not_stored(e, callback, caplog, answ
 def test_bad_requests_send_nothing(e, callback, override):
     assert subscribe(e, **override)["error"]["code"] == -32602
     assert callback.received == [] and active(e) == []
+
+
+def test_filters_belong_to_the_subscription(e):
+    filters = {"ignore_from": ["news@example.com", "example.net"], "only_from": [], "people_only": True}
+    plain, filtered = subscribe(e)["result"]["id"], subscribe(e, arguments=filters | {"folder": None})["result"]["id"]
+    assert plain != filtered and {s.id: json.loads(s.arguments) for s in active(e)}[filtered] == filters
 
 
 @pytest.mark.parametrize("ttl,days", [(1, 600 / 86400), (3_600_000, 1 / 24), (None, 7), (10**12, 7)])

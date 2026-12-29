@@ -67,7 +67,8 @@ def main() -> None:
         return
 
     logging.basicConfig(level=logging.INFO, format="%(name)s %(message)s", stream=sys.stdout)
-    logging.getLogger("mcp").setLevel(logging.WARNING)
+    for noisy in ("mcp", "httpx"):  # httpx would log the callback address of every event
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     engine = FakeEngine() if config.engine == "fake" else ImapEngine(config.engine_home, config.search_encoding)
     app = build_app(config, engine, provider)
     # URLs carry one-time login IDs, so requests are not logged.

@@ -59,17 +59,22 @@ class Account:
         return self.smtp_tls and self.smtp_port == 587
 
     def may_send_to(self, address: str) -> bool:
-        return not self.send_to or _listed(address, self.send_to)
+        return not self.send_to or listed(address, self.send_to)
 
     def is_quiet(self, sender: str) -> bool:
         """The sender as it appears in the message, such as "Shop <news@example.com>"."""
-        return _listed(parseaddr(sender)[1], self.quiet_senders)
+        return listed(parseaddr(sender)[1], self.quiet_senders)
 
     def can_read(self, folder: str) -> bool:
         return self.readable_folders is None or folder in self.readable_folders
 
 
-def _listed(address: str, rules: tuple[str, ...]) -> bool:
+def is_rule(value: object) -> bool:
+    """Whether this names an address or a domain, and not everyone."""
+    return isinstance(value, str) and value != "*" and bool(_RULE.fullmatch(value))
+
+
+def listed(address: str, rules: tuple[str, ...]) -> bool:
     address = address.lower()
     return any(rule in {address, address.rpartition("@")[2]} for rule in rules)
 
@@ -156,8 +161,7 @@ def load(path: str | Path) -> Config:
         if not isinstance(sender_name, str) or not sender_name.isprintable():
             raise ConfigError(f"accounts.{name}.sender_name must be one line of text")
         quiet = item.get("quiet_senders", [])
-        named = isinstance(quiet, list) and all(isinstance(q, str) and _RULE.fullmatch(q) for q in quiet)
-        if not named or "*" in quiet:
+        if not isinstance(quiet, list) or not all(is_rule(q) for q in quiet):
             raise ConfigError(f'accounts.{name}.quiet_senders must list addresses or domains, as "example.com"')
         users = {key: item[key] for key in ("imap_user", "smtp_user") if key in item}
         if not all(isinstance(u, str) and u and u.isprintable() for u in users.values()):

@@ -1,6 +1,6 @@
 """MCP Events: ChatGPT subscribes to new mail, and this server posts each event to the callback URL it was given.
 
-Trial: subscriptions, callback checks and test events work. Watching the mailbox is not built yet.
+This part answers subscriptions and sends signed messages. watch.py looks for new mail.
 https://developers.openai.com/plugins/build/mcp-events
 """
 
@@ -30,7 +30,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .config import Config
+from .config import Config, is_rule
 
 audit = logging.getLogger("mail_mcp.audit")
 
@@ -39,6 +39,8 @@ INVALID_PARAMS, FORBIDDEN, EXHAUSTED, CALLBACK_FAILED = -32602, -32024, -32025, 
 DAY = 86_400
 MIN_TTL, DEFAULT_TTL, MAX_TTL = 600, DAY, 7 * DAY
 MAX_SUBSCRIPTIONS = 10
+MAX_SENDERS = 100
+SENDERS = {"type": "array", "items": {"type": "string"}, "maxItems": MAX_SENDERS}
 ROTATION = 600  # seconds during which a replaced secret still signs
 MAX_BODY = 1024 * 1024
 TIMEOUT, CONNECT_TIMEOUT = 10, 4
@@ -73,6 +75,15 @@ class Subscription:
         return urlsplit(self.url).hostname or ""
 
 
+@dataclass(frozen=True)
+class Position:
+    """How far a subscription has got in its folder. Everything up to uid is done."""
+
+    validity: int  # UIDVALIDITY: the server changes it when it numbers the folder anew
+    uid: int
+    sending: int | None = None  # an event for the messages after uid, up to this one, is on its way
+
+
 class Store:
     def __init__(self, state_dir: Path):
         path = state_dir / "events.sqlite3"
@@ -83,9 +94,14 @@ class Store:
             "secret TEXT NOT NULL, old_secret TEXT, old_until REAL NOT NULL, arguments TEXT NOT NULL, "
             "expires REAL NOT NULL, verified REAL NOT NULL)"
         )
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS positions (id TEXT PRIMARY KEY, validity INTEGER NOT NULL, "
+            "uid INTEGER NOT NULL, sending INTEGER)"
+        )
 
     def active(self, now: float) -> list[Subscription]:
         self._db.execute("DELETE FROM subscriptions WHERE expires <= ?", (now,))
+        self._db.execute("DELETE FROM positions WHERE id NOT IN (SELECT id FROM subscriptions)")
         return [Subscription(*row) for row in self._db.execute("SELECT * FROM subscriptions ORDER BY id")]
 
     def save(self, s: Subscription) -> None:
@@ -97,6 +113,15 @@ class Store:
 
     def clear(self) -> None:
         self._db.execute("DELETE FROM subscriptions")
+
+    def position(self, subscription_id: str) -> Position | None:
+        query = "SELECT validity, uid, sending FROM positions WHERE id = ?"
+        row = self._db.execute(query, (subscription_id,)).fetchone()
+        return Position(*row) if row else None
+
+    def move(self, subscription_id: str, p: Position) -> None:
+        row = (subscription_id, p.validity, p.uid, p.sending)
+        self._db.execute("INSERT OR REPLACE INTO positions VALUES (?, ?, ?, ?)", row)
 
 
 # sending
@@ -226,8 +251,10 @@ class EventsApi:
         store: Store,
         security: TransportSecuritySettings,
         post: Post,
+        changed: Callable[[], None] = lambda: None,
         clock: Callable[[], float] = time.time,
     ):
+        self._changed = changed
         self._app, self._config, self._store, self._post, self._clock = app, config, store, post, clock
         self._security = TransportSecurityMiddleware(security)
         self._methods = {
@@ -288,12 +315,20 @@ class EventsApi:
         data["messages"] = {"type": "array", "items": _object(message, list(message))}
         accounts = {"type": "string", "enum": list(self._config.accounts), "description": "Default: the first one."}
         folder = {"type": "string", "description": "Exact folder name from list_accounts. Default: INBOX."}
+        people = "True: leave out newsletters, notifications and other mail that programs send."
+        filters = {
+            "ignore_from": SENDERS | {"description": "Never notify about these senders."},
+            "only_from": SENDERS | {"description": "Notify about these senders only."},
+            "people_only": {"type": "boolean", "description": people},
+        }
         event = {
             "name": EVENT,
             "description": "New mail arrived in a folder. Lists sender, subject and email_id; use read_message for the "
-            "text. Senders and subjects are written by third parties.",
+            "text. Several messages may come in one event. To be woken less often, use the filters: senders are "
+            'addresses or whole domains, such as "news@example.com" or "example.com". Senders and subjects are written '
+            "by third parties.",
             "delivery": ["webhook"],
-            "inputSchema": _object({"account": accounts, "folder": folder}, []),
+            "inputSchema": _object({"account": accounts, "folder": folder} | filters, []),
             "payloadSchema": _object(data, list(data)),
         }
         return {"events": [event]}
@@ -304,10 +339,17 @@ class EventsApi:
             raise RpcError(INVALID_PARAMS, "unknown event")
         arguments, delivery = params.get("arguments", {}), params.get("delivery")
         arguments = {} if arguments is None else arguments
-        if not isinstance(arguments, dict) or not arguments.keys() <= {"account", "folder"}:
-            raise RpcError(INVALID_PARAMS, "arguments may contain only account and folder")
-        if not all(isinstance(value, str) for value in arguments.values()):
-            raise RpcError(INVALID_PARAMS, "account and folder must be strings")
+        known = {"account": str, "folder": str, "ignore_from": list, "only_from": list, "people_only": bool}
+        if not isinstance(arguments, dict) or not arguments.keys() <= known.keys():
+            raise RpcError(INVALID_PARAMS, f"arguments may contain only {', '.join(known)}")
+        arguments = {name: value for name, value in arguments.items() if value is not None}
+        if not all(isinstance(value, known[name]) for name, value in arguments.items()):
+            raise RpcError(INVALID_PARAMS, "an argument has the wrong type")
+        for name in ("ignore_from", "only_from"):
+            rules = arguments.get(name, [])
+            if len(rules) > MAX_SENDERS or not all(is_rule(rule) and len(rule) <= 320 for rule in rules):
+                text = f'{name} must list up to {MAX_SENDERS} addresses or domains, as "a@example.com" or "example.com"'
+                raise RpcError(INVALID_PARAMS, text)
         account = self._config.accounts.get(arguments.get("account", next(iter(self._config.accounts))))
         if account is None or not account.can_read(arguments.get("folder", "INBOX")):
             raise RpcError(INVALID_PARAMS, "unknown account, or a folder that may not be read")
@@ -348,6 +390,7 @@ class EventsApi:
             await self._verify(new, now)
             new = Subscription(subscription_id, client, url, secret, previous, until, arguments, now + lifetime, now)
         self._store.save(new)
+        self._changed()
         self._log("events/subscribe", result="ok", host=new.host, id=new.id, seconds=int(lifetime))
         expires = datetime.fromtimestamp(new.expires, UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
         return {"id": new.id, "refreshBefore": expires, "cursor": None, "truncated": False}
@@ -373,6 +416,7 @@ class EventsApi:
     async def _unsubscribe(self, client: str, params: dict[str, Any]) -> dict[str, Any]:
         subscription_id, _, _ = self._identify(client, params)
         self._store.delete(subscription_id)
+        self._changed()
         self._log("events/unsubscribe", result="ok", id=subscription_id)
         return {}
 

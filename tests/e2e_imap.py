@@ -26,6 +26,7 @@ import conftest
 import deaf_proxy
 
 from mail_mcp.auth import create_credentials
+from mail_mcp.events import Store, Subscription
 
 DEAF, NETEASE = 31144, 31147
 WORD_SEARCHES = []
@@ -117,6 +118,9 @@ def main():
         assert setup.returncode == 0 and "[readable] AI" in setup.stdout and "saved in: Drafts" in setup.stdout
         assert "INBOX: 2 messages, search" in setup.stdout and "2 headers" in setup.stdout, setup.stdout
         assert setup.stdout.count("INBOX: 2 messages, search") == 3 and "stopped" not in setup.stdout, setup.stdout
+        # Somebody listens to new mail. e2e_watch.py covers the events; this shows that the sandbox allows watching.
+        callback, now = ("https://callback.invalid/x", "whsec_" + "a" * 44), time.time()
+        Store(state).save(Subscription("sub_test", "client", *callback, None, 0, '{"folder": "AI"}', now + 600, now))
         pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
         server = subprocess.Popen(serve_command(state, config), **pipes)
         checker = subprocess.Popen([BIN, "check", "--config", str(config)], stdout=subprocess.PIPE, text=True)
@@ -220,6 +224,7 @@ def main():
         assert "netease/INBOX: the mail server cannot search unread" not in report
         assert WORD_SEARCHES, "the server was asked for words, and not believed"
         assert '"tool": "save_draft"' in logs, logs
+        assert '"event": "watch", "account": "main", "result": "watching", "how": "push"' in logs, logs
         assert "季度" not in logs and token not in logs and "收到" not in logs
         imap.select("Drafts", readonly=True)
         [reply] = imap.search(None, "HEADER", "In-Reply-To", '""')[1][0].split()
