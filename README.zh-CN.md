@@ -45,7 +45,7 @@
 | 📤 [发送邮件](docs/sending.zh-CN.md) | ✅ 已在腾讯企业邮和 ChatGPT Plus 上使用 |
 | 📎 [附件](docs/sending.zh-CN.md#附件) | ✅ 已在腾讯企业邮和 ChatGPT Plus 上测试过；PDF、Office 文件和图片需要服务器能连上 OpenAI 的文件地址 |
 | ⏰ [每小时检查新邮件](docs/new-mail.zh-CN.md#每小时检查一次) | ✅ 已在 dot 上使用 |
-| ⚡ [实时通知](docs/new-mail.zh-CN.md#实时通知) | 🆕 已在 dot 和测试邮箱上跑通；中国大陆的服务器用不了；ChatGPT 会不会每天自动续订[还没确认](docs/new-mail.zh-CN.md#实时通知) |
+| ⚡ [实时通知](docs/new-mail.zh-CN.md#实时通知) | 🆕 已在 dot 和测试邮箱上跑通；中国大陆的服务器用不了 |
 
 **支持的邮箱**
 

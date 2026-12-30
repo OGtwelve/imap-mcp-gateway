@@ -54,7 +54,7 @@ dot 会把你说的话变成下面这些条件，由你的服务器执行，所�
 | --- | --- |
 | 美国的服务器 + ChatGPT Plus + dot | 可以。测试通知发出约 1 秒后，dot 就收到了 |
 | 盯邮箱 | 用测试邮件服务器（Dovecot）一直走到了 dot：一两秒内就收到，被屏蔽的那封没有通知。也模拟过网易和不支持推送的服务器；还没有真实邮箱的反馈 |
-| ChatGPT 每天自动续订 | 还没确认。如果一天后没通知了，让 dot 重新订阅一次，也欢迎[提个 issue](https://github.com/OGtwelve/imap-mcp-gateway/issues) |
+| ChatGPT 每天自动续订 | 可以，目前观察到一次。订阅有效期 24 小时，ChatGPT 在第 17 小时续订；过了最初的 24 小时再发邮件，dot 照样收到。如果你的通知一天后停了，让 dot 重新订阅一次，也欢迎[提个 issue](https://github.com/OGtwelve/imap-mcp-gateway/issues) |
 | 中国大陆的服务器 | 不行。`connectors.api.openai.com` 在当地被解析成错误的地址 |
 | 同一台服务器经过 Cloudflare 上的[中转程序](../relay/README.md) | 不行。OpenAI 返回 `unsupported_country_region_territory` 或拦截页 |
 

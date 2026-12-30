@@ -60,7 +60,7 @@ Your dot turns your words into these filters. Your server applies them, so mail 
 | --- | --- |
 | A server in the United States, ChatGPT Plus and a dot | Works. A test event reached the dot about a second after it was sent |
 | Watching a mailbox | Works with a test mail server (Dovecot), up to the dot: it heard about a message within a second or two, and not about a muted one. Imitations of NetEase and of a server without push work too. No reports from real providers yet |
-| The daily renewal of a subscription by ChatGPT | Not confirmed yet. If notifications stop after a day, ask your dot to subscribe again and please [open an issue](https://github.com/OGtwelve/imap-mcp-gateway/issues) |
+| The daily renewal of a subscription by ChatGPT | Works, seen once so far. ChatGPT renewed after 17 of the 24 hours, and a message sent after the first 24 hours still reached the dot. If yours stop after a day, ask your dot to subscribe again and please [open an issue](https://github.com/OGtwelve/imap-mcp-gateway/issues) |
 | A server in mainland China | Does not work. `connectors.api.openai.com` resolves to a wrong address there |
 | The same server through a [relay](../relay/README.md) on Cloudflare | Does not work. OpenAI answers `unsupported_country_region_territory` or a block page |
 
