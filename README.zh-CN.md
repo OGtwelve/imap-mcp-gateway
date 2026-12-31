@@ -8,7 +8,7 @@
 
 [![CI](https://github.com/OGtwelve/imap-mcp-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/OGtwelve/imap-mcp-gateway/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/OGtwelve/imap-mcp-gateway?color=1d4fd7)](https://github.com/OGtwelve/imap-mcp-gateway/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-1d4fd7)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-1d4fd7)](LICENSE)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-1d4fd7?logo=python&logoColor=white)
 ![MCP server](https://img.shields.io/badge/MCP-server-1d4fd7)
 
@@ -161,4 +161,6 @@ flowchart LR
 - 🔔 [新邮件](docs/new-mail.zh-CN.md)：实时通知、每小时检查、屏蔽发件人
 - 🔒 [安全设计](docs/security.zh-CN.md)：登录密码和动态验证码（TOTP）、防得住什么、防不住什么
 
-[MIT](LICENSE) · 与 OpenAI、腾讯无关联 · 欢迎提 issue 和 PR
+[Apache 2.0](LICENSE)：可以自由使用、修改和商用。分发本项目或基于它的作品时，请保留注明出处的 [NOTICE](NOTICE)。0.10.0 及更早的版本以 MIT 发布。
+
+与 OpenAI、腾讯无关联 · 欢迎提 issue 和 PR

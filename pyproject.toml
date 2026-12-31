@@ -3,7 +3,8 @@ name = "imap-mcp-gateway"
 version = "0.10.0"
 description = "Self-hosted gateway that lets ChatGPT and dots read, draft and send mail over IMAP and SMTP"
 readme = "README.md"
-license = "MIT"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
 dependencies = [
   "mcp-email-server==1.22.1",
